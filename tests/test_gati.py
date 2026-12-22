@@ -119,6 +119,24 @@ def test_control_stops_for_good_after_micros_rollover():
     assert later.motor_i_des == held.motor_i_des and later.drive_powered
 
 
+@pytest.mark.parametrize("minute,step_us", [(0, None), (20, 1920), (40, 2048), (68, 2048)])
+def test_loop_slows_as_the_float_clock_coarsens(patched, minute, step_us):
+    """A float holds 24 bits, so micros() moves in steps of 128 us after 17.9 min and 256 us after
+    35.8 min. The loop waits for 1800 us and can only see the next whole step."""
+    stock = walking(start_us=int(minute * 60e6)).run(20)
+    fixed = walking(patched, start_us=int(minute * 60e6)).run(20)
+    assert fixed.loop_hz == pytest.approx(549.5, rel=2e-3)
+    assert stock.loop_hz == pytest.approx(1e6 / step_us if step_us else 549.5, rel=2e-3)
+
+
+@pytest.mark.parametrize("poll_us", [5, 100, 300])
+def test_the_stall_does_not_depend_on_how_fast_the_superloop_spins(poll_us):
+    exo = Exo(FW, start_us=WRAP_US - 30_000_000)
+    exo.don()
+    exo.run((WRAP_US - exo.clock_us) / 1e6 + 0.1, log_every_s=0, poll_us=poll_us)
+    assert exo.run(600, log_every_s=0, poll_us=poll_us).ticks == 0
+
+
 def test_patch_survives_rollover_and_changes_nothing_else(patched):
     exo = walking(patched, start_us=WRAP_US - 60_000_000)
     left = (WRAP_US - exo.clock_us) / 1e6

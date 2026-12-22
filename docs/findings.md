@@ -1,6 +1,6 @@
 # Findings in OpenExo 523852a
 
-All of these can be reproduced with an untouched checkout. File references are to `ExoCode/src`.
+All of these can be reproduced with an untouched checkout. They were found and tested in simulation; none has been tried on a real board yet. File references are to `ExoCode/src`.
 
 ## 1. Control stops permanently when `micros()` overflows
 
@@ -14,11 +14,23 @@ All of these can be reproduced with an untouched checkout. File references are t
 
 **Simulated evidence:**
 - Powered on at zero and walked for 4400 s: the last control tick is at 4294.97 s.
-- 0 ticks in the following 600 s.
+- 0 ticks in the following 600 s, whether an idle pass of the superloop takes 5, 100 or 300 µs.
 
 **Fix:** keep the timestamp as `uint32_t`. Unsigned subtraction gives the right answer across an overflow. See [`0001-time-helper-survive-micros-rollover.patch`](../patches/0001-time-helper-survive-micros-rollover.patch). With the patch, torque error across the overflow is 0.66 N m RMS, the same as before it.
 
 Any session longer than 71 minutes from switching the board on is affected, whether or not a trial is running.
+
+### The same `float` slows the loop long before that
+
+A `float` has 24 significant bits, so the larger `micros()` gets, the coarser its steps. The loop waits for 1800 µs and can only see the next whole step:
+
+| Time since power-on | Clock step | Loop period | Loop rate |
+|---|---:|---:|---:|
+| first minutes | ≤ 4 µs | 1820 µs | 549 Hz |
+| 17.9 to 35.8 min | 128 µs | 1920 µs | 521 Hz |
+| 35.8 to 71.6 min | 256 µs | 2048 µs | 488 Hz |
+
+Joint velocity is computed with a fixed 1/500 s, so its error drifts from 9 % low to 2 % high during a session. Torque tracking does not suffer in the simulation. The patch keeps the rate constant.
 
 ## 2. A failed torque sensor is detected but not acted on
 
@@ -40,7 +52,7 @@ A limit on how long stance can last (the firmware already estimates stance time)
 
 ## Smaller observations
 
-- **The loop runs at up to 555 Hz, not 500.** `Exo::run()` starts a tick once 90 % of the period has passed and then restarts the count, so 1800 µs is the actual period when the loop is idle. With a 20 µs pass it runs at 549 Hz. Joint velocity is computed with a fixed 1/500 s, so it reads about 9 % low.
+- **The loop starts at up to 555 Hz, not 500.** `Exo::run()` starts a tick once 90 % of the period has passed and then restarts the count, so 1800 µs is the actual period when the loop is idle. With a 20 µs pass it runs at 549 Hz.
 - **`kf` is never used.** `ProportionalJointMoment` adapts a feed-forward gain each step and computes `kf_cmd` from it, but the command sent to the motor uses `filtered_setpoint`. In assistance mode `kf` also falls straight to its 0.75 floor, because the set-point peak is tracked with `>` while assistance torque is negative. If the gain is wired back in, that needs fixing first.
 - **Command quantisation is biased.** `_float_to_uint` truncates, so current is up to one count (0.011 A, 0.066 N m at the ankle with an AK70) too negative.
 - **Case-sensitive filesystems.** Several includes differ in case from the file names, so the sources do not compile as they are on Linux. Gati adds forwarding headers at build time.

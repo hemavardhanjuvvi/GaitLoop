@@ -12,13 +12,15 @@ One minute of walking takes under a second. You can break a sensor wire at a cho
 
 ## What it found
 
-Everything below is OpenExo commit [`523852a`](https://github.com/naubiomech/OpenExo/commit/523852aaa184e9b3cf6b67ffcb4316a07c09ba0a), stock source. Details, line references and how to reproduce each one are in [docs/findings.md](docs/findings.md).
+Everything below was found in simulation and has not yet been tried on a real board. It is OpenExo commit [`523852a`](https://github.com/naubiomech/OpenExo/commit/523852aaa184e9b3cf6b67ffcb4316a07c09ba0a), stock source. Details, line references and how to reproduce each one are in [docs/findings.md](docs/findings.md).
 
 **The control loop stops for good 71.6 minutes after power-on.** `Time_Helper` keeps `micros()` in a `float` and subtracts. When the 32-bit counter overflows, the elapsed time becomes −4.29 × 10⁹ µs, and adding a few microseconds to a `float` that large changes nothing. `Exo::run()` never sees 1800 µs pass again, and the motor drives keep their last current command.
 
 ![Torque on both ankles before and after the clock overflows](docs/rollover.png)
 
 A [small patch](patches/0001-time-helper-survive-micros-rollover.patch) fixes it. The test suite applies the patch, runs through the overflow and checks that normal walking is unchanged.
+
+The same rounding slows the control loop during a session, from 549 Hz at power-on to 488 Hz after 36 minutes. The patch cures that too.
 
 **A broken torque-sensor wire drives the motor to its current limit.** The firmware detects the out-of-range torque, logs it and carries on, because the line that disables the motor is commented out.
 
