@@ -1,0 +1,74 @@
+diff --git a/ExoCode/src/Time_Helper.cpp b/ExoCode/src/Time_Helper.cpp
+index 174c944..a28ec55 100644
+--- a/ExoCode/src/Time_Helper.cpp
++++ b/ExoCode/src/Time_Helper.cpp
+@@ -16,21 +16,21 @@ Time_Helper* Time_Helper::get_instance()
+ 
+ float Time_Helper::peek(float context)
+ {
+-    float new_time = ((_k_use_micros) ? (micros()):(millis()));
++    uint32_t new_time = ((_k_use_micros) ? (micros()):(millis()));
+     
+     ticker_t* ticker = _ticker_from_context(context);
+     
+     //The context does not exist or this is the tickers first tick
+-    if (ticker->k_index < 0 || ticker->old_time < 0) {
++    if (ticker->k_index < 0) {
+         return 0;
+     }
+     
+-    return new_time - ticker->old_time;
++    return (float)(uint32_t)(new_time - ticker->old_time);
+ }
+ 
+ float Time_Helper::tick(float context)
+ {
+-    float new_time;
++    uint32_t new_time;
+     if (_k_use_micros) 
+     {
+         new_time = micros();
+@@ -43,11 +43,11 @@ float Time_Helper::tick(float context)
+     ticker_t* ticker = _ticker_from_context(context);
+     
+     //The context does not exist or this is the tickers first tick
+-    if (ticker->k_index < 0 || ticker->old_time < 0) {
++    if (ticker->k_index < 0) {
+         return 0;
+     }
+     
+-    float return_time = new_time - ticker->old_time;
++    float return_time = (float)(uint32_t)(new_time - ticker->old_time);  //Unsigned subtraction stays correct when the clock rolls over
+     ticker->old_time = new_time;
+     return return_time;
+ }
+@@ -100,7 +100,7 @@ ticker_t* Time_Helper::_ticker_from_context(float context)
+ {
+     static ticker_t err_ticker = {
+         .context = 0,
+-        .old_time = -1,
++        .old_time = 0,
+         .k_index = -1
+     };
+     for (int i=0; i < tickers.size(); i++) {
+diff --git a/ExoCode/src/Time_Helper.h b/ExoCode/src/Time_Helper.h
+index c5a2245..fd7260d 100644
+--- a/ExoCode/src/Time_Helper.h
++++ b/ExoCode/src/Time_Helper.h
+@@ -3,6 +3,7 @@
+ 
+ #define MAX_TICKERS 15
+ 
++#include <stdint.h>
+ #include <vector>
+ 
+ /* Class to help track the time of code execution. The class uses a singleton design pattern. 
+@@ -25,7 +26,7 @@
+ 
+ typedef struct {
+     float context;
+-    float old_time = -1;
++    uint32_t old_time = 0;
+     int k_index;
+ } ticker_t;
+ 

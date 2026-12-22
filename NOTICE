@@ -1,0 +1,10 @@
+Required Notice: Copyright 2026 Hemavardhan Juvvi (https://github.com/hemu171)
+
+Gati is licensed under the PolyForm Noncommercial License 1.0.0 (LICENSE).
+Commercial licences are available from the licensor; see COMMERCIAL.md.
+
+Gati does not contain OpenExo. It compiles a checkout that you supply. OpenExo's
+software is licensed by its authors under the GNU LGPL v3.0.
+
+patches/ contains small changes to OpenExo source files. Those patches, and only
+those, are offered under the GNU LGPL v3.0, the licence of the files they modify.

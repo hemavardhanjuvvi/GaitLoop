@@ -1,0 +1,46 @@
+# Findings in OpenExo 523852a
+
+All of these can be reproduced with an untouched checkout. File references are to `ExoCode/src`.
+
+## 1. Control stops permanently when `micros()` overflows
+
+**Where:** `Time_Helper.cpp`, `tick()` and `peek()`; used by `Exo::run()` in `Exo.cpp`.
+
+`tick()` stores the 32-bit `micros()` value in a `float` and returns `new_time - old_time`. At the overflow, 2³² µs = 71 min 35 s after power-on, that difference is about −4.29 × 10⁹.
+
+`Exo::run()` accumulates it: `delta_t += t_helper->tick(context)`, and runs the control loop when `delta_t` reaches 1800 µs. `delta_t` is also a `float`. Near 4.29 × 10⁹ neighbouring `float` values are 256 µs apart or more, so adding the few microseconds of one pass rounds back to the same number. `delta_t` is stuck.
+
+**Effect:** no sensor is read, no error check runs and no CAN frame is sent. The drives hold the last current command. App commands are not processed either, because `handler->poll()` is inside the same block. Only cutting motor power or resetting the board ends it.
+
+**Simulated evidence:**
+- Powered on at zero and walked for 4400 s: the last control tick is at 4294.97 s.
+- 0 ticks in the following 600 s.
+
+**Fix:** keep the timestamp as `uint32_t`. Unsigned subtraction gives the right answer across an overflow. See [`0001-time-helper-survive-micros-rollover.patch`](../patches/0001-time-helper-survive-micros-rollover.patch). With the patch, torque error across the overflow is 0.66 N m RMS, the same as before it.
+
+Any session longer than 71 minutes from switching the board on is affected, whether or not a trial is running.
+
+## 2. A failed torque sensor is detected but not acted on
+
+**Where:** `error_types.h`, `TorqueOutOfBoundsError`; `Joint.cpp`, `AnkleJoint::run_joint()`.
+
+With the sensor line at 0 V the reading becomes about −89 N m. The PD loop then asks for as much opposite torque as the drive can give. `TorqueOutOfBoundsError::check()` fires at 60 N m, but `handle()` has `_data->motor.enabled = false` commented out, so the error is only logged and reported.
+
+**Simulated evidence:** the drive sits at its 23.2 A limit for as long as the wire is open, which is 136 N m at the joint by the firmware's own constants (1.3 N m/A × 4.5).
+
+The disabling lines may have been commented out on purpose, for instance after false trips. A check that needs several consecutive out-of-range samples would separate noise from a broken wire.
+
+## 3. A shorted forefoot sensor gives full assistance in swing
+
+**Where:** `Controller.cpp`, `ProportionalJointMoment::calc_motor_cmd()`.
+
+Assistance is proportional to the forefoot signal, which is capped at 1.2. A sensor stuck at full scale therefore commands about 19 N m for a 15 N m setting, continuously. An open circuit is benign: the signal reads zero and assistance stops.
+
+A limit on how long stance can last (the firmware already estimates stance time) would catch it.
+
+## Smaller observations
+
+- **The loop runs at up to 555 Hz, not 500.** `Exo::run()` starts a tick once 90 % of the period has passed and then restarts the count, so 1800 µs is the actual period when the loop is idle. With a 20 µs pass it runs at 549 Hz. Joint velocity is computed with a fixed 1/500 s, so it reads about 9 % low.
+- **`kf` is never used.** `ProportionalJointMoment` adapts a feed-forward gain each step and computes `kf_cmd` from it, but the command sent to the motor uses `filtered_setpoint`. In assistance mode `kf` also falls straight to its 0.75 floor, because the set-point peak is tracked with `>` while assistance torque is negative. If the gain is wired back in, that needs fixing first.
+- **Command quantisation is biased.** `_float_to_uint` truncates, so current is up to one count (0.011 A, 0.066 N m at the ankle with an AK70) too negative.
+- **Case-sensitive filesystems.** Several includes differ in case from the file names, so the sources do not compile as they are on Linux. Gati adds forwarding headers at build time.

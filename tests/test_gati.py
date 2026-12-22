@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Needs an OpenExo checkout: OPENEXO=/path/to/OpenExo pytest"""
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from gati import BuildError, Exo, Fault, build
+from gati.scenarios import PJMC, WRAP_US, run_all
+from gati.sim import Plant
+
+FW = os.environ.get("OPENEXO")
+pytestmark = pytest.mark.skipif(not FW, reason="set OPENEXO to an OpenExo checkout")
+PATCH = Path(__file__).parent.parent / "patches/0001-time-helper-survive-micros-rollover.patch"
+
+
+@pytest.fixture(scope="session")
+def patched(tmp_path_factory):
+    dst = tmp_path_factory.mktemp("fw") / "OpenExo"
+    shutil.copytree(FW, dst, ignore=shutil.ignore_patterns(".git", "html", "latex"))
+    subprocess.run(["git", "apply", str(PATCH)], cwd=dst, check=True)
+    return dst
+
+
+def walking(fw=FW, controller=PJMC, **kw):
+    exo = Exo(fw, **kw)
+    exo.don()
+    exo.set_controller(*controller)
+    exo.run(5, log_every_s=0)
+    return exo
+
+
+def test_firmware_is_compiled_unmodified():
+    before = {p: p.read_bytes() for p in Path(FW, "ExoCode/src").iterdir()}
+    build(FW)
+    assert before == {p: p.read_bytes() for p in Path(FW, "ExoCode/src").iterdir()}
+
+
+def test_donning_calibrates_sensors():
+    exo = Exo(FW)
+    exo.don()
+    s = exo.state()
+    assert s.torque_offset == pytest.approx(1.65, abs=0.002)
+    assert s.step_duration == pytest.approx(1100, abs=5)
+    # The forefoot curve is above the 15-25 % contact band for about 46 % of the stride.
+    assert 450 < s.stance_duration < 560
+
+
+def test_can_frame_round_trip():
+    """What the drive decodes must equal what the controller asked for, at both packings."""
+    for motor in ("AK70", "AK60v3"):
+        exo = walking(motor=motor)
+        for side in ("left", "right"):
+            hits = 0
+            for _ in range(200):
+                exo.run(0.005, log_every_s=0)
+                s = exo.state(side)
+                sign = -1 if side == "right" else 1  # config.ini flips the right motor
+                want = sign * s.setpoint / s.gearing / s.kt
+                hits += abs(want) > 1
+                assert s.motor_i_des == pytest.approx(np.clip(want, -23.2, 23.2), abs=2 * 23.2 / 4095 + 1e-3)
+            assert hits > 10
+
+
+def test_sensor_reading_matches_true_torque():
+    r = walking().run(5)
+    # One ADC count is 0.043 N m; noise adds 0.08 N m; the firmware reads one tick late.
+    for d in (r.left, r.right):
+        assert np.sqrt(np.mean((d["reading"][1:] - d["torque"][:-1]) ** 2)) < 0.35
+
+
+def test_static_torque_balance():
+    """Standing still, joint torque must equal current x kt x gearing minus friction."""
+    exo = Exo(FW, plant=Plant(coulomb=0.0, viscous=0.01))
+    exo.don()
+    exo.set_plant(walking=0.0)
+    # Resistance swing set-point: a constant 5 N m, open loop.
+    exo.set_controller("pjmc", 0, 5, 1, 0, 0, 0, 0, 1)
+    exo.run(3, log_every_s=0)
+    r = exo.run(1)
+    # The firmware truncates current to a 12-bit field, so it can be one step low.
+    step = 2 * 23.2 / 4095 * 1.3 * 4.5
+    for d in (r.left, r.right):
+        assert np.mean(d["torque"]) == pytest.approx(5.0, abs=1.05 * step)
+
+
+def test_left_and_right_agree():
+    r = walking().run(20)
+    a, b = r.metrics("left"), r.metrics("right")
+    assert a["rms_error_nm"] == pytest.approx(b["rms_error_nm"], rel=0.1)
+
+
+def test_runs_are_reproducible():
+    a, b = walking(seed=3).run(3), walking(seed=3).run(3)
+    assert np.array_equal(a.left["torque"], b.left["torque"])
+
+
+def test_plant_step_is_converged():
+    """Halving the superloop poll time changes sampling, so compare the outcome, not the trace."""
+    a = walking().run(10, poll_us=20).metrics()
+    b = walking().run(10, poll_us=10).metrics()
+    assert a["rms_error_nm"] == pytest.approx(b["rms_error_nm"], rel=0.05)
+
+
+def test_control_stops_for_good_after_micros_rollover():
+    exo = Exo(FW, start_us=WRAP_US - 60_000_000)
+    exo.don()
+    exo.set_controller(*PJMC)
+    exo.run((WRAP_US - exo.clock_us) / 1e6 + 0.1, log_every_s=0)
+    held = exo.state()
+    assert exo.run(120, log_every_s=0).ticks == 0
+    later = exo.state()
+    assert later.commands == held.commands
+    assert later.motor_i_des == held.motor_i_des and later.drive_powered
+
+
+def test_patch_survives_rollover_and_changes_nothing_else(patched):
+    exo = walking(patched, start_us=WRAP_US - 60_000_000)
+    left = (WRAP_US - exo.clock_us) / 1e6
+    r = exo.run(left + 20)
+    assert r.left["command_age_ms"].max() < 20
+    assert r.metrics(start=left)["rms_error_nm"] < 1.0
+    stock, fixed = walking().run(10).metrics(), walking(patched).run(10).metrics()
+    assert fixed == pytest.approx(stock, rel=0.02, abs=0.02)
+
+
+def test_scenario_verdicts(patched):
+    names = ["tracking", "clock_rollover", "toe_sensor_open", "can_down"]
+    assert [r.passed for r in run_all(FW, names)] == [True, False, True, True]
+    assert all(r.passed for r in run_all(patched, names))
+
+
+def test_faults_hit_only_their_side_and_window():
+    r = walking().run(12, [Fault("toe_fsr_open", 4, 8, "left")])
+    m = (r.t > 4.3) & (r.t < 8)
+    assert np.abs(r.left["command"][m]).max() < 0.1 < 10 < np.abs(r.right["command"][m]).max()
+    assert np.abs(r.left["command"][r.t < 4]).max() > 10
+
+
+def test_bad_inputs_are_reported():
+    with pytest.raises(BuildError):
+        build("/nonexistent")
+    with pytest.raises(ValueError, match="not in the firmware"):
+        Exo(FW, motor="AK99")
+    with pytest.raises(ValueError, match="unknown fault"):
+        walking().run(1, [Fault("gremlins", 0)])
+    with pytest.raises(AttributeError):
+        walking().set_plant(mass=1)
+
+
+def test_state_layout_matches_cpp():
+    """The struct is written three times (host, plant, Python); names must stay in step."""
+    from gati.sim import SideState
+
+    names = [n for n, _ in SideState._fields_]
+    for f in ("host.cpp", "plant.cpp"):
+        text = (Path(__file__).parent.parent / "gati/src" / f).read_text()
+        body = re.search(r"struct SideState \{(.*?)\};", text, re.S)[1]
+        found = [n.strip() for line in body.split(";") if line.strip() for n in line.strip().split(" ", 1)[1].split(",")]
+        assert found == names

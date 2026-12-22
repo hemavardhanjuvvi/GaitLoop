@@ -1,0 +1,29 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the OpenExo firmware under test
+        run: |
+          git init -q "$RUNNER_TEMP/OpenExo" && cd "$RUNNER_TEMP/OpenExo"
+          git fetch -q --depth 1 https://github.com/naubiomech/OpenExo 523852aaa184e9b3cf6b67ffcb4316a07c09ba0a
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[test]"
+      - run: ruff check .
+      - run: pytest -q
+        env:
+          OPENEXO: ${{ runner.temp }}/OpenExo
+      - name: Stock firmware fails exactly the known scenarios
+        run: gati check "$RUNNER_TEMP/OpenExo" --expect-fail clock_rollover toe_sensor_stuck torque_sensor_open
