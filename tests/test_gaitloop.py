@@ -10,9 +10,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from gati import BuildError, Exo, Fault, build
-from gati.scenarios import PJMC, WRAP_US, run_all
-from gati.sim import Plant
+from gaitloop import BuildError, Exo, Fault, build
+from gaitloop.scenarios import PJMC, WRAP_US, run_all
+from gaitloop.sim import Plant
 
 FW = os.environ.get("OPENEXO")
 pytestmark = pytest.mark.skipif(not FW, reason="set OPENEXO to an OpenExo checkout")
@@ -173,11 +173,11 @@ def test_bad_inputs_are_reported():
 
 def test_state_layout_matches_cpp():
     """The struct is written three times (host, plant, Python); names must stay in step."""
-    from gati.sim import SideState
+    from gaitloop.sim import SideState
 
     names = [n for n, _ in SideState._fields_]
     for f in ("host.cpp", "plant.cpp"):
-        text = (Path(__file__).parent.parent / "gati/src" / f).read_text()
+        text = (Path(__file__).parent.parent / "gaitloop/src" / f).read_text()
         body = re.search(r"struct SideState \{(.*?)\};", text, re.S)[1]
         found = [n.strip() for line in body.split(";") if line.strip() for n in line.strip().split(" ", 1)[1].split(",")]
         assert found == names

@@ -26,4 +26,4 @@ jobs:
         env:
           OPENEXO: ${{ runner.temp }}/OpenExo
       - name: Stock firmware fails exactly the known scenarios
-        run: gati check "$RUNNER_TEMP/OpenExo" --expect-fail clock_rollover toe_sensor_stuck torque_sensor_open
+        run: gaitloop check "$RUNNER_TEMP/OpenExo" --expect-fail clock_rollover toe_sensor_stuck torque_sensor_open

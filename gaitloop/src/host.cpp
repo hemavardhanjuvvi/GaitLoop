@@ -20,11 +20,11 @@
 #include "UART_msg_t.h"
 #include "uart_commands.h"
 
-namespace gati {
+namespace gaitloop {
 Board& board() { static Board b; return b; }
 Bus& bus() { static Bus b; return b; }
 std::string& sd_root() { static std::string s; return s; }
-}  // namespace gati
+}  // namespace gaitloop
 
 HardwareSerial Serial(true), Serial1, Serial2, Serial3, Serial4, Serial5, Serial6, Serial7, Serial8;
 TwoWire Wire, Wire1, Wire2;
@@ -58,7 +58,7 @@ uint32_t pack(float x, float lo, float hi, int bits) {
 }
 
 void reply(const Drive& d) {
-  if (gati::bus().dead) return;
+  if (gaitloop::bus().dead) return;
   CAN_message_t m;
   uint32_t p = pack(d.p, -kP, kP, 16), v = pack(d.v, -d.v_max, d.v_max, 12), i = pack(d.i, -d.i_max, d.i_max, 12);
   if (d.v3) {
@@ -74,7 +74,7 @@ void reply(const Drive& d) {
     m.buf[3] = v >> 4; m.buf[4] = ((v & 0xF) << 4) | (i >> 8);
     m.buf[5] = i & 0xFF;
   }
-  if (gati::bus().rx.size() < 256) gati::bus().rx.push_back(m);
+  if (gaitloop::bus().rx.size() < 256) gaitloop::bus().rx.push_back(m);
 }
 
 ExoData* data = nullptr;
@@ -84,8 +84,8 @@ SideData& side(int s) { return s == 0 ? data->left_side : data->right_side; }
 
 }  // namespace
 
-void gati::on_can_frame(const CAN_message_t& m) {
-  if (gati::bus().dead) return;
+void gaitloop::on_can_frame(const CAN_message_t& m) {
+  if (gaitloop::bus().dead) return;
   for (Drive& d : drives) {
     if (!d.id || (m.id & 0xFF) != d.id) continue;
     bool special = true;
@@ -109,7 +109,7 @@ void gati::on_can_frame(const CAN_message_t& m) {
       d.kp = unpack(kp, 0, kKp, 12);
       d.kd = unpack(kd, 0, kKd, 12);
       d.i_ff = unpack(i, -d.i_max, d.i_max, 12);
-      d.last_cmd_us = gati::board().now_us;
+      d.last_cmd_us = gaitloop::board().now_us;
       ++d.commands;
     }
     reply(d);
@@ -122,7 +122,7 @@ void gati::on_can_frame(const CAN_message_t& m) {
 #define API extern "C" __attribute__((visibility("default")))
 #endif
 
-// Per-side view of the firmware's state. Keep in step with gati/firmware.py.
+// Per-side view of the firmware's state. Keep in step with gaitloop/firmware.py.
 struct SideState {
   float percent_gait, percent_stance, toe_fsr, heel_fsr;
   float setpoint, ff_setpoint, torque_reading, filtered_torque, torque_offset;
@@ -133,10 +133,10 @@ struct SideState {
   uint64_t command_age_us;
 };
 
-API int gati_init(const char* sd_root, uint64_t start_us, float i_max, float v_max) {
+API int gaitloop_init(const char* sd_root, uint64_t start_us, float i_max, float v_max) {
   if (data) return -1;  // the firmware keeps static state: one instance per loaded library
-  gati::sd_root() = sd_root;
-  gati::board().now_us = start_us;
+  gaitloop::sd_root() = sd_root;
+  gaitloop::board().now_us = start_us;
   ini_parser(config_info::config_to_send);
   // Function-local statics, as in ExoCode.ino. Zeroed storage matters: some
   // members (step and stance timers) are never given a starting value.
@@ -160,7 +160,7 @@ API int gati_init(const char* sd_root, uint64_t start_us, float i_max, float v_m
 }
 
 // Same entry point the Bluetooth board uses, so app commands follow the real path.
-API void gati_command(uint8_t command, uint8_t joint, const float* values, uint8_t n) {
+API void gaitloop_command(uint8_t command, uint8_t joint, const float* values, uint8_t n) {
   UART_msg_t m{};
   m.command = command;
   m.joint_id = joint;
@@ -169,13 +169,13 @@ API void gati_command(uint8_t command, uint8_t joint, const float* values, uint8
   UART_command_utils::handle_msg(UARTHandler::get_instance(), data, m);
 }
 
-API void gati_set_controller(int s, uint8_t id, const float* params, int n) {
+API void gaitloop_set_controller(int s, uint8_t id, const float* params, int n) {
   ControllerData& c = side(s).ankle.controller;
   c.controller = id;
   for (int i = 0; i < n && i < controller_defs::max_parameters; ++i) c.parameters[i] = params[i];
 }
 
-API int gati_set_controller_from_sd(int s, uint8_t id, uint8_t set) {
+API int gaitloop_set_controller_from_sd(int s, uint8_t id, uint8_t set) {
   JointData& j = side(s).ankle;
   j.controller.controller = id;
   return set_controller_params(uint8_t(j.id), id, set, data);
@@ -183,10 +183,10 @@ API int gati_set_controller_from_sd(int s, uint8_t id, uint8_t set) {
 
 // Polls the superloop until one control tick runs or budget_us elapses.
 // Returns the microseconds consumed, negated if no tick ran.
-API int64_t gati_tick(uint32_t budget_us, uint32_t poll_us) {
-  auto& b = gati::board();
+API int64_t gaitloop_tick(uint32_t budget_us, uint32_t poll_us) {
+  auto& b = gaitloop::board();
   const uint64_t t0 = b.now_us;
-  gati::bus().rx.size() > 64 ? gati::bus().rx.clear() : void();
+  gaitloop::bus().rx.size() > 64 ? gaitloop::bus().rx.clear() : void();
   while (b.now_us - t0 < budget_us) {
     b.now_us += poll_us;
     if (exo->run()) return int64_t(b.now_us - t0);
@@ -194,14 +194,14 @@ API int64_t gati_tick(uint32_t budget_us, uint32_t poll_us) {
   return -int64_t(b.now_us - t0);
 }
 
-API uint64_t gati_now() { return gati::board().now_us; }
-API void gati_set_analog(int pin, int counts) {
-  if (pin >= 0 && pin < gati::kPins) gati::board().analog[pin] = uint16_t(std::min(std::max(counts, 0), 4095));
+API uint64_t gaitloop_now() { return gaitloop::board().now_us; }
+API void gaitloop_set_analog(int pin, int counts) {
+  if (pin >= 0 && pin < gaitloop::kPins) gaitloop::board().analog[pin] = uint16_t(std::min(std::max(counts, 0), 4095));
 }
-API void gati_set_bus_dead(int dead) { gati::bus().dead = dead != 0; }
-API void gati_set_motor(int s, float p, float v, float i) { drives[s].p = p; drives[s].v = v; drives[s].i = i; }
-API int gati_status() { return data->get_status(); }
-API int gati_calibrating() {
+API void gaitloop_set_bus_dead(int dead) { gaitloop::bus().dead = dead != 0; }
+API void gaitloop_set_motor(int s, float p, float v, float i) { drives[s].p = p; drives[s].v = v; drives[s].i = i; }
+API int gaitloop_status() { return data->get_status(); }
+API int gaitloop_calibrating() {
   int n = 0;
   for (int s = 0; s < 2; ++s) {
     SideData& d = side(s);
@@ -212,7 +212,7 @@ API int gati_calibrating() {
 }
 
 // Pins: left heel, left toe, left torque, right heel, right toe, right torque.
-API void gati_pins(int* out) {
+API void gaitloop_pins(int* out) {
   using namespace logic_micro_pins;
   const int p[6] = {int(fsr_sense_left_heel_pin),  int(fsr_sense_left_toe_pin),  int(torque_sensor_left[0]),
                     int(fsr_sense_right_heel_pin), int(fsr_sense_right_toe_pin), int(torque_sensor_right[0])};
@@ -220,13 +220,13 @@ API void gati_pins(int* out) {
 }
 
 // Signs that turn a joint-frame torque into the raw sensor and motor frames.
-API void gati_signs(int s, int* sensor, int* motor) {
+API void gaitloop_signs(int s, int* sensor, int* motor) {
   JointData& j = side(s).ankle;
   *sensor = j.flip_direction ? -1 : 1;
   *motor = j.motor.flip_direction ? -1 : 1;
 }
 
-API void gati_get(int s, SideState* o) {
+API void gaitloop_get(int s, SideState* o) {
   SideData& d = side(s);
   JointData& j = d.ankle;
   const Drive& m = drives[s];
@@ -236,11 +236,11 @@ API void gati_get(int s, SideState* o) {
                  d.expected_step_duration, d.expected_stance_duration, j.controller.kf, j.motor.kt, j.motor.gearing,
                  m.powered ? m.i_ff : 0.0f, m.kp, m.kd,
                  d.toe_stance, d.ground_strike, j.motor.enabled, m.powered, int32_t(j.motor.timeout_count),
-                 j.controller.controller, m.commands, gati::board().now_us - m.last_cmd_us};
+                 j.controller.controller, m.commands, gaitloop::board().now_us - m.last_cmd_us};
 }
 
-API int gati_serial(char* out, int n) {
-  auto& s = gati::board().serial;
+API int gaitloop_serial(char* out, int n) {
+  auto& s = gaitloop::board().serial;
   int k = std::min<int>(n - 1, int(s.size()));
   std::memcpy(out, s.data(), size_t(k));
   out[k] = 0;

@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "gati-sim"
+name = "gaitloop-sim"
 version = "0.1.0"
 description = "Run the real OpenExo exoskeleton firmware on a laptop, in closed loop with a simulated walker."
 readme = "README.md"
@@ -17,16 +17,16 @@ dependencies = ["numpy>=1.24"]
 test = ["pytest", "ruff", "matplotlib"]
 
 [project.scripts]
-gati = "gati.cli:main"
+gaitloop = "gaitloop.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/hemu171/Gati"
+Homepage = "https://github.com/hemu171/GaitLoop"
 
 [tool.setuptools]
-packages = ["gati"]
+packages = ["gaitloop"]
 
 [tool.setuptools.package-data]
-gati = ["shim/*.h", "shim/utility/*.h", "src/*.cpp"]
+gaitloop = ["shim/*.h", "shim/utility/*.h", "src/*.cpp"]
 
 [tool.ruff]
 line-length = 120

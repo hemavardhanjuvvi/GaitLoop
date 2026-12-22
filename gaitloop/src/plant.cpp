@@ -22,17 +22,17 @@ struct SideState {
   uint64_t command_age_us;
 };
 extern "C" {
-int64_t gati_tick(uint32_t, uint32_t);
-uint64_t gati_now();
-void gati_set_analog(int, int);
-void gati_set_bus_dead(int);
-void gati_set_motor(int, float, float, float);
-void gati_pins(int*);
-void gati_signs(int, int*, int*);
-void gati_get(int, SideState*);
+int64_t gaitloop_tick(uint32_t, uint32_t);
+uint64_t gaitloop_now();
+void gaitloop_set_analog(int, int);
+void gaitloop_set_bus_dead(int);
+void gaitloop_set_motor(int, float, float, float);
+void gaitloop_pins(int*);
+void gaitloop_signs(int, int*, int*);
+void gaitloop_get(int, SideState*);
 }
 
-// Keep in step with gati/sim.py.
+// Keep in step with gaitloop/sim.py.
 struct Plant {
   double stride_s = 1.1;         // mean stride time
   double stride_sd = 0.0;        // stride-to-stride variation, fraction of the mean
@@ -142,8 +142,8 @@ bool active(const Fault* f, int n, int kind, int side, double t, double* magnitu
 
 void advance(double dt, const Fault* faults, int nf, double t) {
   SideState st[2];
-  gati_get(0, &st[0]);
-  gati_get(1, &st[1]);
+  gaitloop_get(0, &st[0]);
+  gaitloop_get(1, &st[1]);
   int n = std::max(1, int(std::ceil(dt / 5e-5)));
   double h = dt / n;
   bool halted = active(faults, nf, 6, -1, t);
@@ -157,7 +157,7 @@ void advance(double dt, const Fault* faults, int nf, double t) {
     for (int s = 0; s < 2; ++s) {
       Leg& L = leg[s];
       int sensor, motor;
-      gati_signs(s, &sensor, &motor);
+      gaitloop_signs(s, &sensor, &motor);
       const double G = st[s].gearing, kt = st[s].kt;
       const double e = 1e-4;
       double th = angle_rad(s, phase);
@@ -181,9 +181,9 @@ void advance(double dt, const Fault* faults, int nf, double t) {
 
 void sense(const Fault* faults, int nf, double t) {
   int pins[6];
-  gati_pins(pins);
+  gaitloop_pins(pins);
   bool halted = active(faults, nf, 6, -1, t);
-  gati_set_bus_dead(active(faults, nf, 5, -1, t));
+  gaitloop_set_bus_dead(active(faults, nf, 5, -1, t));
   for (int s = 0; s < 2; ++s) {
     const double x = 100 * (phase + 0.5 * s);
     double heel = plant.walking > 0 ? at(kHeel, x) : 0, toe = plant.walking > 0 ? at(kToe, x) : 0;
@@ -192,23 +192,23 @@ void sense(const Fault* faults, int nf, double t) {
     int toe_counts = int(toe_counts_for(toe) + plant.fsr_noise * normal());
     if (active(faults, nf, 1, s, t)) toe_counts = 0;
     if (active(faults, nf, 2, s, t)) toe_counts = 4095;
-    gati_set_analog(pins[3 * s], counts(heel));
-    gati_set_analog(pins[3 * s + 1], toe_counts);
+    gaitloop_set_analog(pins[3 * s], counts(heel));
+    gaitloop_set_analog(pins[3 * s + 1], toe_counts);
 
     int sensor, motor;
-    gati_signs(s, &sensor, &motor);
+    gaitloop_signs(s, &sensor, &motor);
     double drift = 0;
     active(faults, nf, 4, s, t, &drift);
     double v = plant.sensor_offset_v + sensor * (leg[s].torque + drift) / plant.sensor_nm_per_v + plant.sensor_noise_v * normal();
     if (active(faults, nf, 3, s, t)) v = 0;
-    gati_set_analog(pins[3 * s + 2], int(std::lround(v * 4096 / 3.3)));
-    gati_set_motor(s, float(motor * leg[s].q), float(motor * leg[s].qd), float(motor * leg[s].i));
+    gaitloop_set_analog(pins[3 * s + 2], int(std::lround(v * 4096 / 3.3)));
+    gaitloop_set_motor(s, float(motor * leg[s].q), float(motor * leg[s].qd), float(motor * leg[s].i));
   }
 }
 
 }  // namespace
 
-API void gati_plant(const Plant* p, uint32_t seed) {
+API void gaitloop_plant(const Plant* p, uint32_t seed) {
   plant = *p;
   if (!started) stride = plant.stride_s, started = true;
   if (seed) rng = seed;
@@ -216,8 +216,8 @@ API void gati_plant(const Plant* p, uint32_t seed) {
 
 // Closed-loop run. Writes one row of kColumns doubles every log_every_us.
 constexpr int kColumns = 18;
-API int gati_columns() { return kColumns; }
-API int64_t gati_run(double seconds, uint32_t poll_us, double log_every_s, const Fault* faults, int nf, double* log,
+API int gaitloop_columns() { return kColumns; }
+API int64_t gaitloop_run(double seconds, uint32_t poll_us, double log_every_s, const Fault* faults, int nf, double* log,
                      int64_t max_rows, int64_t* ticks) {
   const double t0 = t_plant;
   double next_log = 0;
@@ -225,7 +225,7 @@ API int64_t gati_run(double seconds, uint32_t poll_us, double log_every_s, const
   *ticks = 0;
   sense(faults, nf, 0);
   while (t_plant - t0 < seconds) {
-    int64_t us = gati_tick(4000, poll_us);
+    int64_t us = gaitloop_tick(4000, poll_us);
     *ticks += us > 0;
     advance(std::abs(double(us)) * 1e-6, faults, nf, t_plant - t0);
     sense(faults, nf, t_plant - t0);
@@ -234,8 +234,8 @@ API int64_t gati_run(double seconds, uint32_t poll_us, double log_every_s, const
       next_log += log_every_s;
       double* r = log + rows++ * kColumns;
       SideState st[2];
-      gati_get(0, &st[0]);
-      gati_get(1, &st[1]);
+      gaitloop_get(0, &st[0]);
+      gaitloop_get(1, &st[1]);
       r[0] = t;
       r[1] = phase;
       for (int s = 0; s < 2; ++s) {

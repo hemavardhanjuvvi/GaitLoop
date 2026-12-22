@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Gati: run real OpenExo firmware against a simulated walker."""
+"""GaitLoop: run real OpenExo firmware against a simulated walker."""
 
 from .build import BuildError, build
 from .sim import Exo, Fault, Plant, Run

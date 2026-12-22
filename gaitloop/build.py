@@ -23,7 +23,7 @@ class BuildError(RuntimeError):
 
 
 def cache_dir() -> Path:
-    base = os.environ.get("GATI_CACHE") or Path.home() / ".cache" / "gati"
+    base = os.environ.get("GAITLOOP_CACHE") or Path.home() / ".cache" / "gaitloop"
     return Path(base)
 
 

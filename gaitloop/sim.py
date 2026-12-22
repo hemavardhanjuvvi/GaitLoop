@@ -58,7 +58,7 @@ class _Fault(C.Structure):
 
 
 class SideState(C.Structure):
-    """The firmware's own variables for one side. Mirrors SideState in gati/src/host.cpp."""
+    """The firmware's own variables for one side. Mirrors SideState in gaitloop/src/host.cpp."""
 
     _fields_ = (
         [(n, C.c_float) for n in (
@@ -128,7 +128,7 @@ class Exo:
                  seed: int = 1, config: dict[str, str] | None = None, defines: dict[str, str] | None = None):  # fmt: skip
         lib = build(checkout, defines)
         src = firmware_src(checkout)
-        self._tmp = tempfile.TemporaryDirectory(prefix="gati-", ignore_cleanup_errors=True)
+        self._tmp = tempfile.TemporaryDirectory(prefix="gaitloop-", ignore_cleanup_errors=True)
         root = Path(self._tmp.name)
         shutil.copy(lib, root / "fw.so")
         shutil.copytree(src.parent.parent / "SDCard", root / "sd")
@@ -136,21 +136,21 @@ class Exo:
         i_max, v_max = self._drive_limits(src, motor)
 
         self._lib = L = C.CDLL(str(root / "fw.so"))
-        L.gati_init.argtypes = [C.c_char_p, C.c_uint64, C.c_float, C.c_float]
-        L.gati_command.argtypes = [C.c_uint8, C.c_uint8, C.POINTER(C.c_float), C.c_uint8]
-        L.gati_set_controller.argtypes = [C.c_int, C.c_uint8, C.POINTER(C.c_float), C.c_int]
-        L.gati_set_controller_from_sd.argtypes = [C.c_int, C.c_uint8, C.c_uint8]
-        L.gati_plant.argtypes = [C.POINTER(_Plant), C.c_uint32]
-        L.gati_run.argtypes = [C.c_double, C.c_uint32, C.c_double, C.POINTER(_Fault), C.c_int, C.c_void_p,
+        L.gaitloop_init.argtypes = [C.c_char_p, C.c_uint64, C.c_float, C.c_float]
+        L.gaitloop_command.argtypes = [C.c_uint8, C.c_uint8, C.POINTER(C.c_float), C.c_uint8]
+        L.gaitloop_set_controller.argtypes = [C.c_int, C.c_uint8, C.POINTER(C.c_float), C.c_int]
+        L.gaitloop_set_controller_from_sd.argtypes = [C.c_int, C.c_uint8, C.c_uint8]
+        L.gaitloop_plant.argtypes = [C.POINTER(_Plant), C.c_uint32]
+        L.gaitloop_run.argtypes = [C.c_double, C.c_uint32, C.c_double, C.POINTER(_Fault), C.c_int, C.c_void_p,
                                C.c_int64, C.POINTER(C.c_int64)]  # fmt: skip
-        L.gati_run.restype = C.c_int64
-        L.gati_now.restype = C.c_uint64
-        rc = L.gati_init(str(root / "sd").encode(), start_us, i_max, v_max)
+        L.gaitloop_run.restype = C.c_int64
+        L.gaitloop_now.restype = C.c_uint64
+        rc = L.gaitloop_init(str(root / "sd").encode(), start_us, i_max, v_max)
         if rc:
             raise RuntimeError(f"firmware refused to start (code {rc}); is the ankle enabled in config.ini?")
         self.plant = plant or Plant()
         self.plant.i_max = min(self.plant.i_max, i_max)
-        L.gati_plant(self._c_plant(), seed)
+        L.gaitloop_plant(self._c_plant(), seed)
 
     @staticmethod
     def _write_config(path: Path, values: dict[str, str]) -> None:
@@ -179,42 +179,42 @@ class Exo:
             if not hasattr(self.plant, k):
                 raise AttributeError(k)
             setattr(self.plant, k, v)
-        self._lib.gati_plant(self._c_plant(), 0)
+        self._lib.gaitloop_plant(self._c_plant(), 0)
 
     def command(self, code: int, *values: float) -> None:
         """Send a message the way the phone app does, through the firmware's UART handler."""
-        self._lib.gati_command(code, 0, (C.c_float * max(1, len(values)))(*values), len(values))
+        self._lib.gaitloop_command(code, 0, (C.c_float * max(1, len(values)))(*values), len(values))
 
     def set_controller(self, name: str, *params: float) -> None:
         for s in (0, 1):
-            self._lib.gati_set_controller(s, CONTROLLERS[name], (C.c_float * len(params))(*params), len(params))
+            self._lib.gaitloop_set_controller(s, CONTROLLERS[name], (C.c_float * len(params))(*params), len(params))
 
     def set_controller_from_sd(self, name: str, row: int = 0) -> None:
         for s in (0, 1):
-            self._lib.gati_set_controller_from_sd(s, CONTROLLERS[name], row)
+            self._lib.gaitloop_set_controller_from_sd(s, CONTROLLERS[name], row)
 
     def state(self, side: str = "left") -> SideState:
         s = SideState()
-        self._lib.gati_get({"left": 0, "right": 1}[side], C.byref(s))
+        self._lib.gaitloop_get({"left": 0, "right": 1}[side], C.byref(s))
         return s
 
     @property
     def clock_us(self) -> int:
-        return self._lib.gati_now()
+        return self._lib.gaitloop_now()
 
     def serial(self) -> str:
         buf = C.create_string_buffer(1 << 20)
-        self._lib.gati_serial(buf, len(buf))
+        self._lib.gaitloop_serial(buf, len(buf))
         return buf.value.decode(errors="replace")
 
     def run(self, seconds: float, faults: list[Fault] = (), log_every_s: float = 0.002, poll_us: int = 20) -> Run:
         """Advance the closed loop. ``poll_us`` is how long one idle pass of the superloop takes."""
-        ncol = self._lib.gati_columns()
+        ncol = self._lib.gaitloop_columns()
         rows = int(seconds / log_every_s) + 2 if log_every_s else 0
         log = np.empty((rows, ncol))
         ticks = C.c_int64()
         cf = (_Fault * max(1, len(faults)))(*[f._c() for f in faults])
-        n = self._lib.gati_run(seconds, poll_us, log_every_s or 1e9, cf, len(faults),
+        n = self._lib.gaitloop_run(seconds, poll_us, log_every_s or 1e9, cf, len(faults),
                                log.ctypes.data_as(C.c_void_p) if rows else None, rows, C.byref(ticks))  # fmt: skip
         log = log[:n].T
         k = len(COLUMNS)
@@ -235,7 +235,7 @@ class Exo:
         self.command(REFINE_FSR)
         for _ in range(60):
             self.run(1.0, log_every_s=0)
-            if not self._lib.gati_calibrating():
+            if not self._lib.gaitloop_calibrating():
                 break
         else:
             raise RuntimeError("foot-sensor calibration did not finish in 60 s of walking")

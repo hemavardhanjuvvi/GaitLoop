@@ -9,7 +9,7 @@
 #define FILE_READ 0
 #define FILE_WRITE 1
 
-namespace gati { std::string& sd_root(); }
+namespace gaitloop { std::string& sd_root(); }
 
 class File : public Stream {
  public:
@@ -40,12 +40,12 @@ class File : public Stream {
 
 class SDClass {
  public:
-  bool begin(int = 0) { return !gati::sd_root().empty(); }
+  bool begin(int = 0) { return !gaitloop::sd_root().empty(); }
   bool exists(const char* p) { return bool(open(p)); }
   File open(const char* p, int = FILE_READ) {
     std::string rel(p);
     while (!rel.empty() && rel[0] == '/') rel.erase(0, 1);
-    std::ifstream f(gati::sd_root() + "/" + rel, std::ios::binary);
+    std::ifstream f(gaitloop::sd_root() + "/" + rel, std::ios::binary);
     if (!f) return File();
     std::ostringstream o;
     o << f.rdbuf();

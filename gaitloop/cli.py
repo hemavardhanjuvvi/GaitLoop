@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""gati check | run"""
+"""gaitloop check | run"""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def _run(a) -> int:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="gati", description="Run real OpenExo firmware against a simulated walker.")
+    p = argparse.ArgumentParser(prog="gaitloop", description="Run real OpenExo firmware against a simulated walker.")
     sub = p.add_subparsers(required=True)
     c = sub.add_parser("check", help="run the fault and tracking scenarios; exit 1 if any fails")
     c.add_argument("firmware", help="path to an OpenExo checkout")
@@ -66,7 +66,7 @@ def main(argv=None) -> int:
     try:
         return a.fn(a)
     except (BuildError, ValueError) as e:
-        print(f"gati: {e}", file=sys.stderr)
+        print(f"gaitloop: {e}", file=sys.stderr)
         return 2
 
 

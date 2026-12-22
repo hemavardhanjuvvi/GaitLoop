@@ -13,8 +13,8 @@ from pathlib import Path
 
 import numpy as np
 
-from gati import Exo, Fault
-from gati.scenarios import PJMC, WRAP_US
+from gaitloop import Exo, Fault
+from gaitloop.scenarios import PJMC, WRAP_US
 
 root, checkout = Path(__file__).parent.parent, Path(sys.argv[1])
 EVENT, SECONDS = 4.25, 12

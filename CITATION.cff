@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-message: "If you use Gati in research or teaching, please cite it as below."
-title: "Gati"
+message: "If you use GaitLoop in research or teaching, please cite it as below."
+title: "GaitLoop"
 abstract: "Software-in-the-loop bench for the OpenExo exoskeleton. Compiles the unmodified control firmware for a host computer and closes the loop through simulated motor drives, transmission, sensors and gait, with fault injection."
 type: software
 authors:
@@ -8,7 +8,7 @@ authors:
     given-names: "Hemavardhan"
     alias: "hemu171"
     affiliation: "BITS Pilani"
-repository-code: "https://github.com/hemu171/Gati"
+repository-code: "https://github.com/hemu171/GaitLoop"
 license: PolyForm-Noncommercial-1.0.0
 date-released: "2026-12-22"
 version: "0.1.0"

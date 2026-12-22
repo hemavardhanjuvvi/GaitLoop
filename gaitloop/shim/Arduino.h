@@ -37,7 +37,7 @@ enum : uint8_t {
   A10 = 24, A11, A12, A13, A14 = 38, A15, A16, A17
 };
 
-namespace gati {
+namespace gaitloop {
 constexpr int kPins = 64;
 struct Board {
   uint64_t now_us = 0;           // free-running, truncated to 32 bits by micros()
@@ -47,31 +47,31 @@ struct Board {
   uint32_t rng = 1;
 };
 Board& board();
-}  // namespace gati
+}  // namespace gaitloop
 
-inline uint32_t micros() { return static_cast<uint32_t>(gati::board().now_us); }
-inline uint32_t millis() { return static_cast<uint32_t>(gati::board().now_us / 1000); }
-inline void delayMicroseconds(uint32_t us) { gati::board().now_us += us; }
-inline void delay(uint32_t ms) { gati::board().now_us += uint64_t(ms) * 1000; }
+inline uint32_t micros() { return static_cast<uint32_t>(gaitloop::board().now_us); }
+inline uint32_t millis() { return static_cast<uint32_t>(gaitloop::board().now_us / 1000); }
+inline void delayMicroseconds(uint32_t us) { gaitloop::board().now_us += us; }
+inline void delay(uint32_t ms) { gaitloop::board().now_us += uint64_t(ms) * 1000; }
 inline void yield() {}
 inline void pinMode(int, int) {}
-inline int analogRead(int pin) { return pin >= 0 && pin < gati::kPins ? gati::board().analog[pin] : 0; }
+inline int analogRead(int pin) { return pin >= 0 && pin < gaitloop::kPins ? gaitloop::board().analog[pin] : 0; }
 inline void analogWrite(int, int) {}
 inline void analogReadResolution(int) {}
 inline void analogWriteResolution(int) {}
 inline void analogWriteFrequency(int, float) {}
-inline int digitalRead(int pin) { return pin >= 0 && pin < gati::kPins ? gati::board().digital[pin] : 0; }
-inline void digitalWrite(int pin, int v) { if (pin >= 0 && pin < gati::kPins) gati::board().digital[pin] = v; }
+inline int digitalRead(int pin) { return pin >= 0 && pin < gaitloop::kPins ? gaitloop::board().digital[pin] : 0; }
+inline void digitalWrite(int pin, int v) { if (pin >= 0 && pin < gaitloop::kPins) gaitloop::board().digital[pin] = v; }
 inline void noInterrupts() {}
 inline void interrupts() {}
 inline void attachInterrupt(int, void (*)(), int) {}
 inline long random(long n) {
-  auto& s = gati::board().rng;
+  auto& s = gaitloop::board().rng;
   s = s * 1664525u + 1013904223u;
   return n > 0 ? long((s >> 8) % uint32_t(n)) : 0;
 }
 inline long random(long a, long b) { return a + random(b - a); }
-inline void randomSeed(uint32_t s) { gati::board().rng = s; }
+inline void randomSeed(uint32_t s) { gaitloop::board().rng = s; }
 
 template <class A, class B>
 constexpr typename std::common_type<A, B>::type min(A a, B b) { return b < a ? b : a; }
@@ -187,7 +187,7 @@ class HardwareSerial : public Stream {
   operator bool() const { return true; }
   using Print::write;
   size_t write(uint8_t c) override {
-    auto& s = log_ ? gati::board().serial : tx;
+    auto& s = log_ ? gaitloop::board().serial : tx;
     if (s.size() < (1u << 20)) s += char(c);
     return 1;
   }

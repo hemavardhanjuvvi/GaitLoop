@@ -1,12 +1,12 @@
-# Gati
+# GaitLoop
 
-[![Tests](https://github.com/hemu171/Gati/actions/workflows/test.yml/badge.svg)](https://github.com/hemu171/Gati/actions/workflows/test.yml) ![Licence: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-blue)
+[![Tests](https://github.com/hemu171/GaitLoop/actions/workflows/test.yml/badge.svg)](https://github.com/hemu171/GaitLoop/actions/workflows/test.yml) ![Licence: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-blue)
 
 **Run the real [OpenExo](https://github.com/naubiomech/OpenExo) exoskeleton firmware on a laptop, in closed loop with a simulated walker.**
 
-OpenExo is an open-source ankle, knee, hip and elbow exoskeleton. Its control code is written for a Teensy 4.1, and I found no way to run it without the hardware: trying a change means flashing a board and wearing the device. Gati compiles that same C++ for your computer, unmodified, and gives it a simulated body to control: CAN motor drives, an elastic transmission, torque and foot sensors with noise and quantisation, and a leg that walks.
+OpenExo is an open-source ankle, knee, hip and elbow exoskeleton. Its control code is written for a Teensy 4.1, and I found no way to run it without the hardware: trying a change means flashing a board and wearing the device. GaitLoop compiles that same C++ for your computer, unmodified, and gives it a simulated body to control: CAN motor drives, an elastic transmission, torque and foot sensors with noise and quantisation, and a leg that walks.
 
-**Watch it: [hemu171.github.io/Gati](https://hemu171.github.io/Gati/).** Recordings of the real firmware walking, and of what it does when something breaks.
+**Watch it: [hemu171.github.io/GaitLoop](https://hemu171.github.io/GaitLoop/).** Recordings of the real firmware walking, and of what it does when something breaks.
 
 One minute of walking takes under a second. You can break a sensor wire at a chosen instant, or run a 73-minute session over a coffee.
 
@@ -34,8 +34,8 @@ You need Python 3.10+ and `g++` or `clang++`. Developed and tested on Linux; on 
 
 ```sh
 git clone https://github.com/naubiomech/OpenExo
-pip install git+https://github.com/hemu171/Gati
-gati check OpenExo
+pip install git+https://github.com/hemu171/GaitLoop
+gaitloop check OpenExo
 ```
 
 ```
@@ -49,12 +49,12 @@ PASS  can_down            Does control come back after a CAN dropout?
 PASS  sudden_stop         Wearer stops mid-step: does torque stay near the command?
 ```
 
-`gati check` exits non-zero when a scenario fails, so it can guard a firmware fork in CI. `gati run OpenExo --controller zhang_collins --out walk.csv` writes every signal.
+`gaitloop check` exits non-zero when a scenario fails, so it can guard a firmware fork in CI. `gaitloop run OpenExo --controller zhang_collins --out walk.csv` writes every signal.
 
 From Python:
 
 ```python
-from gati import Exo, Fault
+from gaitloop import Exo, Fault
 
 exo = Exo("OpenExo", motor="AK70")
 exo.don()                                              # torque zero and foot-sensor calibration, as in the app
@@ -68,14 +68,14 @@ Edit a controller in the checkout and run again. The library is rebuilt whenever
 ## How it works
 
 ```
-        OpenExo source, unmodified                         gati/src
+        OpenExo source, unmodified                       gaitloop/src
  ┌──────────────────────────────────────┐      ┌──────────────────────────────┐
  │ Exo::run → Side → Joint → Controller │      │ drives: 12/16-bit MIT frames │
  │ calibration, gait phase, PD, errors  │─CAN─▶│ current loop, inertia,       │
  │                                      │◀─────│ friction, series elasticity  │
  │ FlexCAN_T4  analogRead  SD  micros() │◀─ADC─│ torque and foot sensors      │
  └──────────────────────────────────────┘      │ level-walking kinematics     │
-        gati/shim replaces these headers       └──────────────────────────────┘
+        gaitloop/shim replaces these headers   └──────────────────────────────┘
 ```
 
 - **The clock is simulated.** `micros()` and `millis()` are `uint32_t` and overflow as they do on the board. A run can start at any point in the counter's range.

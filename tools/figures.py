@@ -7,8 +7,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from gati import Exo
-from gati.scenarios import PJMC, WRAP_US
+from gaitloop import Exo
+from gaitloop.scenarios import PJMC, WRAP_US
 
 here = Path(__file__).parent
 plt.style.use(here / "style.mplstyle")
