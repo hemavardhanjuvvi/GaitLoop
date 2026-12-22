@@ -6,7 +6,7 @@
 
 OpenExo is an open-source ankle, knee, hip and elbow exoskeleton. Its control code is written for a Teensy 4.1, and I found no way to run it without the hardware: trying a change means flashing a board and wearing the device. Gati compiles that same C++ for your computer, unmodified, and gives it a simulated body to control: CAN motor drives, an elastic transmission, torque and foot sensors with noise and quantisation, and a leg that walks.
 
-One minute of walking takes about 0.3 s. You can break a sensor wire at a chosen instant, or run a 73-minute session over a coffee.
+One minute of walking takes under a second. You can break a sensor wire at a chosen instant, or run a 73-minute session over a coffee.
 
 ![Commanded and delivered ankle torque, open loop and with the firmware's PD loop](docs/tracking.png)
 

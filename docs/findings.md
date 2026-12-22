@@ -24,7 +24,7 @@ Any session longer than 71 minutes from switching the board on is affected, whet
 
 **Where:** `error_types.h`, `TorqueOutOfBoundsError`; `Joint.cpp`, `AnkleJoint::run_joint()`.
 
-With the sensor line at 0 V the reading becomes about −89 N m. The PD loop then asks for as much opposite torque as the drive can give. `TorqueOutOfBoundsError::check()` fires at 60 N m, but `handle()` has `_data->motor.enabled = false` commented out, so the error is only logged and reported.
+With the sensor line at 0 V the reading jumps to about 89 N m (the sign depends on the side). The PD loop then asks for as much opposite torque as the drive can give. `TorqueOutOfBoundsError::check()` fires at 60 N m, but `handle()` has `_data->motor.enabled = false` commented out, so the error is only logged and reported.
 
 **Simulated evidence:** the drive sits at its 23.2 A limit for as long as the wire is open, which is 136 N m at the joint by the firmware's own constants (1.3 N m/A × 4.5).
 
