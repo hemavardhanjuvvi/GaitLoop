@@ -1,0 +1,100 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gati: exoskeleton firmware, replayed</title>
+<meta name="description" content="Watch real OpenExo firmware control a simulated ankle, then break something.">
+<style>
+  :root { --bg:#f7f7f4; --ink:#1c1d22; --soft:#62646e; --line:#d9d9d3; --panel:#fff; --body:#aeb2bb; --back:#d9dbe0; --exo:#33363f; --got:#6a3fc0; --want:#c25a12; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#131419; --ink:#ecedf1; --soft:#a0a3af; --line:#2d2f38; --panel:#1b1d24; --body:#7b808d; --back:#3a3d47; --exo:#d7dae3; --got:#b196f5; --want:#f0935a; --bad:#ff8a80; } }
+  * { box-sizing:border-box } body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, sans-serif }
+  main { max-width:1040px; margin:0 auto; padding:26px 16px 48px } h1 { font-size:1.65rem; line-height:1.2; margin:0 0 6px; text-wrap:balance } p { margin:0 0 12px; max-width:70ch }
+  .soft { color:var(--soft); font-size:.92rem } .pick { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 16px }
+  button { font:inherit; font-size:.93rem; padding:8px 13px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--ink); cursor:pointer }
+  button[aria-pressed=true] { background:var(--ink); border-color:var(--ink); color:var(--bg) } :focus-visible { outline:2px solid var(--got); outline-offset:2px }
+  .top { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:28px; align-items:center } @media (max-width:700px) { .top { grid-template-columns:minmax(0,1fr); gap:10px } }
+  canvas { display:block; width:100% } dl { display:grid; grid-template-columns:auto auto; justify-content:start; gap:2px 22px; margin:0 0 14px } dt { color:var(--soft) } dd { margin:0; font-variant-numeric:tabular-nums; font-weight:600 } dd.bad { color:var(--bad) }
+  #what { min-height:9.5em } h2 { font-size:1.12rem; margin:0 0 6px } input[type=range] { width:100%; accent-color:var(--got) } .bar { display:flex; gap:12px; align-items:center; margin-top:8px } a { color:var(--got) }
+</style>
+</head>
+<body>
+<main>
+  <h1>The real firmware of an exoskeleton, controlling a simulated leg</h1>
+  <p>OpenExo is an open-source ankle exoskeleton that helps at push-off. Its control code normally runs on a small board strapped to the wearer. Here the same code, unchanged, was run on a computer with a simulated walker. These are recordings of what it did.</p>
+  <div class="pick" id="pick" role="group" aria-label="Choose a recording"></div>
+  <div class="top">
+    <canvas id="leg" role="img" aria-label="Side view of a walking person with the exoskeleton on the near leg"></canvas>
+    <div>
+      <h2 id="title"></h2><p id="what"></p>
+      <dl><dt>Board clock</dt><dd id="clock"></dd><dt>Last motor command</dt><dd id="age"></dd><dt>Torque asked for</dt><dd id="want"></dd><dt>Torque delivered</dt><dd id="got"></dd></dl>
+    </div>
+  </div>
+  <canvas id="plot" role="img" aria-label="Torque asked for and delivered over twelve seconds"></canvas>
+  <div class="bar"><button id="play" aria-pressed="false">Pause</button><input id="t" type="range" min="0" max="11.99" step="0.01" value="0" aria-label="Time in the recording"></div>
+  <p class="soft" style="margin-top:20px">Found in simulation, not on a real board. The leg follows a fixed walking pattern and is much stiffer than a person's, so the torque after a fault is an upper limit. Hip and knee are drawn from textbook curves; the ankle angle, both torques, the clock and the command age are recorded. How it works, every finding with its line of code, and the fix: <a href="https://github.com/hemu171/Gati">github.com/hemu171/Gati</a></p>
+</main>
+<script src="sessions.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id), css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim(), EVENT = 4.25;
+const ABOUT = {
+  walking: ["Normal walking", "The board reads the foot and torque sensors about 550 times a second and asks the motor for help at push-off. The torque it gets follows the torque it asked for."],
+  clock: ["Clock overflow", "The board counts microseconds in 32 bits, so its clock returns to zero every 71.6 minutes. The firmware keeps that time in a number type too coarse to survive the jump. It decides that no time is passing and never runs its control loop again. The motor gets no new command."],
+  patched: ["Overflow, with the fix", "The same moment with a small change: the time is kept as a whole number. The clock returns to zero and nothing else happens."],
+  wire: ["Torque sensor wire breaks", "The sensor now reads a large false torque. The firmware notices and logs an error, but the line that would switch the motor off is commented out. It keeps fighting the false reading at full current until the wire is back at 8 s."],
+  toe: ["Foot sensor shorts", "The sensor under the forefoot is stuck at full load. The firmware believes the wearer is always pushing off, so it keeps helping while the foot is in the air, until 8 s."],
+  can: ["Motor cable drops out", "Commands stop reaching the motor for almost four seconds. When the cable is back at 8 s, control returns by itself. The firmware handles this one well."],
+};
+const HIP = [22, 18, 10, 2, -6, -10, -4, 10, 20, 24], KNEE = [4, 18, 16, 9, 5, 9, 35, 62, 52, 18]; // degrees, every 10 % of a stride
+const at = (c, ph) => { const x = ((ph % 1) + 1) % 1 * 10, i = Math.floor(x), f = x - i, p = (k) => c[(i + k + 10) % 10]; // Catmull-Rom, periodic
+  return p(0) + 0.5 * f * (p(1) - p(-1) + f * (2 * p(-1) - 5 * p(0) + 4 * p(1) - p(2) + f * (3 * (p(0) - p(1)) + p(2) - p(-1)))); };
+let key = "walking", now = 0, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches, last = 0;
+for (const k of Object.keys(ABOUT)) { const b = document.createElement("button"); b.textContent = ABOUT[k][0]; b.onclick = () => choose(k, 2.2); b.id = "b-" + k; $("pick").append(b); }
+function choose(k, t) { key = k; now = t; for (const j of Object.keys(ABOUT)) $("b-" + j).setAttribute("aria-pressed", j === k); [$("title").textContent, $("what").textContent] = ABOUT[k]; draw(); }
+function fit(c, h) { const z = devicePixelRatio || 1, w = c.clientWidth; if (c.width !== Math.round(w * z) || c.height !== Math.round(h * z)) { c.style.height = h + "px"; c.width = Math.round(w * z); c.height = Math.round(h * z); } const g = c.getContext("2d"); g.setTransform(z, 0, 0, z, 0, 0); g.clearRect(0, 0, w, h); return [g, w, h]; }
+const value = (k, i) => SESSIONS[key][k][Math.min(1199, i)];
+
+function leg() {
+  const c = $("leg"), [g, W, H] = fit(c, Math.min(380, c.clientWidth * 0.85)), i = Math.round(now * 100), m = H / 1.24, phase = value("phase", i) / 1000;
+  const pose = (ph, ankle) => { const r = Math.PI / 180, th = at(HIP, ph) * r, sh = th - at(KNEE, ph) * r, ft = sh + ankle * r, hip = [0, 0], knee = [0.42 * Math.sin(th), 0.42 * Math.cos(th)], an = [knee[0] + 0.42 * Math.sin(sh), knee[1] + 0.42 * Math.cos(sh)];
+    const on = (a, b) => [an[0] + a * Math.cos(ft) + b * Math.sin(ft), an[1] - a * Math.sin(ft) + b * Math.cos(ft)]; return { hip, knee, an, heel: on(-0.06, 0.075), toe: on(0.19, 0.075), sh, ft }; };
+  const half = value("angle", i) / 100; // the far ankle repeats the near one, half a stride away
+  const other = SESSIONS.walking, j = other.phase.findIndex((p, n) => n > 20 && Math.abs(p / 1000 - (phase + 0.5) % 1) < 0.006), near = pose(phase, half), back = pose(phase + 0.5, other.angle[Math.max(0, j)] / 100);
+  const low = Math.max(near.heel[1], near.toe[1], back.heel[1], back.toe[1]), floor = H - 20, S = (p) => [W * 0.48 + p[0] * m, floor + (p[1] - low) * m];
+  const stroke = (pts, w, color) => { g.strokeStyle = color; g.lineWidth = w; g.lineCap = g.lineJoin = "round"; g.beginPath(); pts.forEach((p) => g.lineTo(...S(p))); g.stroke(); };
+  g.strokeStyle = css("--line"); g.lineWidth = 2; g.beginPath(); g.moveTo(0, floor + 9); g.lineTo(W, floor + 9); g.stroke();
+  const move = -(now / 1.1 * 1.35 * m) % 60; g.lineWidth = 1.5; for (let x = move; x < W + 60; x += 60) { g.beginPath(); g.moveTo(x, floor + 9); g.lineTo(x - 9, floor + 18); g.stroke(); }
+  const body = (q, color) => { stroke([q.hip, q.knee], 0.105 * m, color); stroke([q.knee, q.an], 0.075 * m, color); stroke([q.an, q.heel, q.toe, q.an], 0.045 * m, color); };
+  body(back, css("--back")); stroke([[0, 0], [0.02, -0.24]], 0.17 * m, css("--body")); body(near, css("--body"));
+  const along = (f, off) => [near.knee[0] + f * (near.an[0] - near.knee[0]) + off * Math.cos(near.sh), near.knee[1] + f * (near.an[1] - near.knee[1]) - off * Math.sin(near.sh)];
+  stroke([along(0.25, -0.05), along(0.25, 0.05)], 7, css("--exo")); stroke([along(0.25, 0), near.an, near.toe], 5, css("--exo")); const a = S(near.an); g.fillStyle = css("--exo"); g.beginPath(); g.arc(...a, 0.05 * m, 0, 7); g.fill();
+  const T = -value("torque", i) / 100, size = Math.min(1, Math.abs(T) / 24); // arc around the ankle, longer and thicker with torque
+  if (Math.abs(T) > 0.8) { const R = 0.13 * m, s = Math.sign(T), a0 = Math.PI * (s > 0 ? -0.75 : -0.05), a1 = a0 + s * (0.25 + 0.9 * size), col = css("--got"); g.strokeStyle = g.fillStyle = col; g.lineWidth = 3 + 5 * size; g.lineCap = "butt"; g.beginPath(); g.arc(...a, R, a0, a1, s < 0); g.stroke();
+    const e = [a[0] + R * Math.cos(a1), a[1] + R * Math.sin(a1)], d = a1 + s * Math.PI / 2, w = 6 + 6 * size; g.beginPath(); g.moveTo(e[0] + 1.5 * w * Math.cos(d), e[1] + 1.5 * w * Math.sin(d)); g.lineTo(e[0] + w * Math.cos(a1), e[1] + w * Math.sin(a1)); g.lineTo(e[0] - w * Math.cos(a1), e[1] - w * Math.sin(a1)); g.fill(); }
+}
+function plot() {
+  const c = $("plot"), [g, W, H] = fit(c, 230), L = 46, B = 38, T0 = 26, R = 12, d = SESSIONS[key], hi = 60, lo = -30;
+  const X = (t) => L + (W - L - R) * t / 12, Y = (v) => T0 + (H - T0 - B) * (hi - v) / (hi - lo); g.font = "13px system-ui, sans-serif"; g.textBaseline = "middle"; g.lineWidth = 1;
+  for (let v = lo; v <= hi; v += 15) { g.strokeStyle = css("--line"); g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - R, Y(v)); g.stroke(); if (v % 30 === 0) { g.fillStyle = css("--soft"); g.textAlign = "right"; g.fillText(String(v).replace("-", "−"), L - 7, Y(v)); } }
+  g.fillStyle = css("--soft"); g.textAlign = "center"; for (let t = 0; t <= 12; t += 2) g.fillText(t, X(t), H - B + 13); g.fillText("seconds", (L + W) / 2, H - 8); g.save(); g.translate(9, (T0 + H - B) / 2); g.rotate(-Math.PI / 2); g.fillText("push-off help, N·m", 0, 0); g.restore();
+  if (key !== "walking") { g.fillStyle = css("--bad"); g.globalAlpha = 0.1; const end = key === "clock" ? 12 : key === "patched" ? EVENT + 0.04 : 8; g.fillRect(X(EVENT), T0, X(end) - X(EVENT), H - T0 - B); g.globalAlpha = 1; }
+  const line = (k, col, w, dash) => { g.save(); g.beginPath(); g.rect(L, T0, W - L - R, H - T0 - B); g.clip(); g.strokeStyle = css(col); g.lineWidth = w; g.setLineDash(dash); g.lineJoin = "round"; g.beginPath(); d[k].forEach((v, i) => g.lineTo(X(i / 100), Y(-v / 100))); g.stroke(); g.restore(); };
+  line("torque", "--got", 2.4, []); line("command", "--want", 1.8, [5, 3]);
+  g.textAlign = "left"; let x = L + 4; for (const [n, col, dash] of [["delivered", "--got", []], ["asked for", "--want", [5, 3]]]) { g.strokeStyle = css(col); g.setLineDash(dash); g.lineWidth = 2.4; g.beginPath(); g.moveTo(x, 11); g.lineTo(x + 24, 11); g.stroke(); g.setLineDash([]); g.fillStyle = css("--ink"); g.fillText(n, x + 30, 11); x += 108; }
+  const peak = Math.max(...d.torque.map((v) => Math.abs(v))) / 100; if (peak > hi) { g.fillStyle = css("--soft"); g.textAlign = "right"; g.fillText(`off the chart: up to ${Math.round(peak)}`, W - R, 11); }
+  g.strokeStyle = css("--ink"); g.lineWidth = 1.2; g.beginPath(); g.moveTo(X(now), T0); g.lineTo(X(now), H - B); g.stroke();
+}
+function draw() {
+  const i = Math.round(now * 100), us = (SESSIONS[key].clock_us + now * 1e6) % 4294967296, s = us / 1e6, age = value("age", i), num = (v) => `${v.toFixed(1).replace("-", "−")} N·m`;
+  $("clock").textContent = `${Math.floor(s / 60)} min ${(s % 60).toFixed(1).padStart(4, "0")} s`; $("age").textContent = age < 20 ? "just now" : `${(age / 1000).toFixed(1)} s ago`; $("age").className = age < 20 ? "" : "bad";
+  $("want").textContent = num(-value("command", i) / 100); $("got").textContent = num(-value("torque", i) / 100); $("t").value = now; leg(); plot();
+}
+function tick(ms) { if (playing) { now += Math.min(0.05, (ms - last) / 1000); if (now >= 11.99) now = 0; draw(); } last = ms; requestAnimationFrame(tick); }
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; }; $("play").textContent = playing ? "Pause" : "Play"; $("play").removeAttribute("aria-pressed");
+$("t").oninput = (e) => { now = +e.target.value; draw(); }; addEventListener("resize", draw); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+choose("walking", 0); requestAnimationFrame(tick);
+</script>
+</body>
+</html>
