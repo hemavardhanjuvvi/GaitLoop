@@ -14,7 +14,7 @@ One minute of walking takes under a second. You can break a sensor wire at a cho
 
 Everything below was found in simulation and has not yet been tried on a real board. It is OpenExo commit [`523852a`](https://github.com/naubiomech/OpenExo/commit/523852aaa184e9b3cf6b67ffcb4316a07c09ba0a), stock source. Details, line references and how to reproduce each one are in [docs/findings.md](docs/findings.md).
 
-**The control loop stops for good 71.6 minutes after power-on.** `Time_Helper` keeps `micros()` in a `float` and subtracts. When the 32-bit counter overflows, the elapsed time becomes −4.29 × 10⁹ µs, and adding a few microseconds to a `float` that large changes nothing. `Exo::run()` never sees 1800 µs pass again, and the motor drives keep their last current command.
+**The control loop stops for good 71.6 minutes after power-on.** `Time_Helper` keeps `micros()` in a `float` and subtracts. When the 32-bit counter overflows, the elapsed time becomes −4.29 × 10⁹ µs, and adding a few microseconds to a `float` that large changes almost nothing. `Exo::run()` never sees 1800 µs pass again, and no new command reaches the motor drives.
 
 ![Torque on both ankles before and after the clock overflows](docs/rollover.png)
 

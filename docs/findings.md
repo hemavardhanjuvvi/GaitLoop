@@ -8,9 +8,9 @@ All of these can be reproduced with an untouched checkout. They were found and t
 
 `tick()` stores the 32-bit `micros()` value in a `float` and returns `new_time - old_time`. At the overflow, 2³² µs = 71 min 35 s after power-on, that difference is about −4.29 × 10⁹.
 
-`Exo::run()` accumulates it: `delta_t += t_helper->tick(context)`, and runs the control loop when `delta_t` reaches 1800 µs. `delta_t` is also a `float`. Near 4.29 × 10⁹ neighbouring `float` values are 256 µs apart or more, so adding the few microseconds of one pass rounds back to the same number. `delta_t` is stuck.
+`Exo::run()` accumulates it: `delta_t += t_helper->tick(context)`, and runs the control loop when `delta_t` reaches 1800 µs. `delta_t` is also a `float`. Near 4.29 × 10⁹ neighbouring `float` values are 256 µs apart or more, so adding the few microseconds of one pass rounds back to the same number. Late in the next cycle the clock's own steps become coarse enough for `delta_t` to climb a little, but the next overflow takes away another 4.29 × 10⁹. It never gets back to 1800. Worked through six overflows, that holds for every pass length tried up to 150 µs. With some longer passes, such as 200 or 500 µs, the loop returns for a few minutes more than an hour later and then stops again.
 
-**Effect:** no sensor is read, no error check runs and no CAN frame is sent. The drives hold the last current command. App commands are not processed either, because `handler->poll()` is inside the same block. Only cutting motor power or resetting the board ends it.
+**Effect:** no sensor is read, no error check runs and no CAN frame is sent. No new command goes out, so a drive would hold its last current unless it has a CAN timeout of its own. The firmware does not show whether it does. App commands are not processed either, because `handler->poll()` is inside the same block. Resetting the board or cutting motor power ends it.
 
 **Simulated evidence:**
 - Powered on at zero and walked for 4400 s: the last control tick is at 4294.97 s.
