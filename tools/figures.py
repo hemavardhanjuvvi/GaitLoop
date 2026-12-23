@@ -7,8 +7,9 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from gaitloop import Exo
+from gaitloop import Exo, Fault
 from gaitloop.scenarios import PJMC, WRAP_US
+from gaitloop.sim import Plant
 
 here = Path(__file__).parent
 plt.style.use(here / "style.mplstyle")
@@ -55,3 +56,22 @@ axes[0].legend(loc="upper left", ncols=2)
 axes[0].set_ylim(-26, 32)
 axes[1].set_xlabel("time from overflow (s)")
 fig.savefig(here.parent / "docs/rollover.png")
+
+fig, ax = plt.subplots(figsize=(9, 3.4), layout="constrained")
+for name, colour, faults in (("assistance on", "#257de0", []),
+                             ("forefoot sensor shorted", "#b8501a", [Fault("toe_fsr_stuck", 4.25, 8.0)])):  # fmt: skip
+    exo = Exo(fw, plant=Plant(wearer_kg=70))
+    exo.don()
+    exo.set_controller(*PJMC)
+    exo.run(5, log_every_s=0)
+    r = exo.run(6.6, faults)
+    m = r.t > 3
+    if not faults:
+        ax.plot(r.t[m], r.left["pattern_deg"][m], color="#6b6b6b", lw=1.2, ls=(0, (4, 2)), label="without the device")
+    ax.plot(r.t[m], r.left["angle_deg"][m], color=colour, lw=1.8, label=name)
+ax.axvline(4.25, color="#191919", lw=1, ls=(0, (1, 2)))
+ax.text(4.28, 17, "sensor fails", va="center")
+ax.set(xlim=(3, 6.6), ylim=(-56, 21), xlabel="time (s)", ylabel="ankle angle (°), toes up is positive",
+       title="Simulated ankle of a 70 kg wearer: one shorted sensor holds the toes down through swing")  # fmt: skip
+ax.legend(loc="lower left")
+fig.savefig(here.parent / "docs/wearer.png")

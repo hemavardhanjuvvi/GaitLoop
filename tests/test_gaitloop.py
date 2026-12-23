@@ -160,6 +160,41 @@ def test_faults_hit_only_their_side_and_window():
     assert np.abs(r.left["command"][r.t < 4]).max() > 10
 
 
+def test_a_standing_wearer_deflects_by_torque_over_stiffness():
+    exo = Exo(FW, plant=Plant(wearer_kg=70))
+    exo.don()
+    exo.set_plant(walking=0.0)
+    exo.set_controller("constant_torque", 5, 0, 1)
+    r = exo.run(3)
+    late = r.t > 2
+    torque, angle = r.left["torque"][late].mean(), np.radians(r.left["angle_deg"][late].mean())
+    assert abs(torque) > 3
+    assert angle == pytest.approx(torque / (1.5 * 70), rel=0.01)
+    assert np.all(r.left["pattern_deg"] == 0)
+
+
+def test_a_wearer_without_a_device_keeps_the_pattern():
+    def pushed(*params, **plant):
+        return walking(controller=("zero_torque", *params), plant=Plant(wearer_kg=70, **plant)).run(5).metrics()["ankle_pushed_deg"]
+
+    assert pushed(0, stiffness=0, damping=0) < 1.5  # nothing attached
+    # Attached and idle, the motor's inertia drags the foot. Closing the torque loop hides most of it.
+    assert pushed(1, 6, 0, 0.03) < 5 < 12 < pushed(0)
+
+
+def test_assistance_and_a_shorted_sensor_move_a_compliant_ankle():
+    pushed = [walking(plant=Plant(wearer_kg=kg)).run(5).metrics()["ankle_pushed_deg"] for kg in (50, 70, 100)]
+    assert pushed == sorted(pushed, reverse=True)
+    assert pushed[1] == pytest.approx(8.9, abs=0.3)
+    r = walking(plant=Plant(wearer_kg=70)).run(8, [Fault("toe_fsr_stuck", 4.25, 8)])
+    swing = (r.t > 5) & (r.phase > 0.75) & (r.phase < 0.9)
+    assert r.left["angle_deg"][swing].mean() == pytest.approx(-44, abs=2)
+    r = walking(plant=Plant(wearer_kg=70)).run(5, [Fault("torque_sensor_open", 4.25)])
+    assert 0.05 < r.t[r.left["angle_deg"] <= -50][0] - 4.25 < 0.11
+    rigid = walking().run(3)
+    assert np.array_equal(rigid.left["angle_deg"], rigid.left["pattern_deg"])
+
+
 def test_bad_inputs_are_reported():
     with pytest.raises(BuildError):
         build("/nonexistent")

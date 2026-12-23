@@ -38,7 +38,7 @@ Joint velocity is computed with a fixed 1/500 s, so its error drifts from 9 % lo
 
 With the sensor line at 0 V the reading jumps to about 89 N m (the sign depends on the side). The PD loop then asks for as much opposite torque as the drive can give. `TorqueOutOfBoundsError::check()` fires at 60 N m, but `handle()` has `_data->motor.enabled = false` commented out, so the error is only logged and reported.
 
-**Simulated evidence:** the drive sits at its 23.2 A limit for as long as the wire is open, which is 136 N m at the joint by the firmware's own constants (1.3 N m/A × 4.5).
+**Simulated evidence:** the drive sits at its 23.2 A limit for as long as the wire is open, which is 136 N m at the joint by the firmware's own constants (1.3 N m/A × 4.5). A simulated 70 kg wearer's ankle reaches 50° of plantarflexion 0.08 s after the wire breaks in mid-stance.
 
 The disabling lines may have been commented out on purpose, for instance after false trips. A check that needs several consecutive out-of-range samples would separate noise from a broken wire.
 
@@ -47,6 +47,8 @@ The disabling lines may have been commented out on purpose, for instance after f
 **Where:** `Controller.cpp`, `ProportionalJointMoment::calc_motor_cmd()`.
 
 Assistance is proportional to the forefoot signal, which is capped at 1.2. A sensor stuck at full scale therefore commands about 19 N m for a 15 N m setting, continuously. An open circuit is benign: the signal reads zero and assistance stops.
+
+With a 70 kg wearer whose ankle gives way (`Plant(wearer_kg=70)`), the ankle sits 44° below its pattern in mid-swing and touches its 50° end stop at every toe-off.
 
 A limit on how long stance can last (the firmware already estimates stance time) would catch it.
 

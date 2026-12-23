@@ -28,6 +28,23 @@ The same rounding slows the control loop during a session, from 549 Hz at power-
 
 **A shorted forefoot sensor holds full assistance through swing.** Nothing checks that the sensor ever unloads.
 
+![Ankle angle of a simulated 70 kg wearer, with assistance on and with a shorted forefoot sensor](docs/wearer.png)
+
+On a wearer whose ankle gives way (next section), that points the toes 44° further down than the walk needs in mid-swing, so the foot would catch the ground. The broken torque-sensor wire pushes the same ankle to its 50° end stop within 0.08 s.
+
+## What the wearer's ankle does
+
+By default the simulated leg follows its walking pattern no matter what. `Plant(wearer_kg=70)`, or `gaitloop run --wearer-kg 70`, lets it give way as a relaxed person's would. The ankle is held to the pattern by a stiffness that changes through the stride, from 0.35 N m/rad per kg in swing to 6.42 late in stance, as measured by [Lee, Rouse and Krebs (2016)](https://doi.org/10.1109/JTEHM.2016.2601613).
+
+| 70 kg wearer, stock firmware | Ankle pushed off its pattern by up to |
+|---|---:|
+| 15 N m assistance, PD loop on | 9° |
+| 15 N m assistance, PD loop off | 18° |
+| Zero torque, PD loop on | 4° |
+| Zero torque, PD loop off | 14° |
+
+The last row is the motor's own inertia, felt through the gearing. The PD loop matters most when the device is meant to do nothing. These angles depend on the motor inertia I assumed: half of it gives 8° instead of 14°.
+
 ## Use it
 
 You need Python 3.10+ and `g++` or `clang++`. Developed and tested on Linux; on Windows, use WSL.
@@ -74,7 +91,7 @@ Edit a controller in the checkout and run again. The library is rebuilt whenever
  │ calibration, gait phase, PD, errors  │─CAN─▶│ current loop, inertia,       │
  │                                      │◀─────│ friction, series elasticity  │
  │ FlexCAN_T4  analogRead  SD  micros() │◀─ADC─│ torque and foot sensors      │
- └──────────────────────────────────────┘      │ level-walking kinematics     │
+ └──────────────────────────────────────┘      │ walking leg, stiff or human  │
         gaitloop/shim replaces these headers   └──────────────────────────────┘
 ```
 
@@ -93,12 +110,13 @@ Edit a controller in the checkout and run again. The library is rebuilt whenever
 | Standing torque equals current × *k*ₜ × gearing | within 1 CAN count (0.066 N m) |
 | Sensor reading follows true torque | < 0.35 N m RMS, one tick late |
 | Stance time estimated by the firmware | 506 ms, against 1.1 s strides loaded for about 46 % |
+| A standing 70 kg wearer deflects by torque over stiffness | within 1 % |
 | Patched firmware walks the same as stock | within 2 % |
 
 ## Limits
 
 - Motor inertia, friction and transmission stiffness are typical values that I chose, not measurements from a device. Treat torque-tracking numbers as comparative. The findings above come from the firmware's logic, not from those values.
-- The leg follows a fixed level-walking pattern and does not react to the exoskeleton. After a fault the simulated ankle is far stiffer than a person's, so peak torques are upper bounds.
+- The walker never changes step timing. The rigid leg does not react to the exoskeleton at all. With `wearer_kg` the ankle gives way, but nobody fights back or stumbles, so what happens after the first tenth of a second of a fault is a relaxed ankle, not a prediction. The end stops, at 25° up and 50° down, and the values between the published stiffness points are mine.
 - Only the ankle is simulated. The Bluetooth board, the app and the IMU are not.
 - `long` is 64 bits on most hosts and 32 on the board. The clocks are the correct width; other uses of `long` in the firmware are not.
 - For the AK60 v3 drive, replies are encoded as the inverse of what the firmware decodes, so a decoding error there would go unnoticed.

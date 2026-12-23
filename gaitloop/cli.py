@@ -10,7 +10,7 @@ import sys
 
 from .build import BuildError
 from .scenarios import ALL, run_all
-from .sim import CONTROLLERS, Exo
+from .sim import CONTROLLERS, Exo, Plant
 
 
 def _check(a) -> int:
@@ -30,7 +30,7 @@ def _check(a) -> int:
 
 
 def _run(a) -> int:
-    exo = Exo(a.firmware, motor=a.motor)
+    exo = Exo(a.firmware, motor=a.motor, plant=Plant(wearer_kg=a.wearer_kg))
     exo.don()
     exo.set_controller(a.controller, *a.params)
     exo.run(5, log_every_s=0)
@@ -60,6 +60,7 @@ def main(argv=None) -> int:
     r.add_argument("--params", type=float, nargs="+", default=[15, 0, 1, 1, 6, 0, 0.03, 1])
     r.add_argument("--motor", default="AK70")
     r.add_argument("--seconds", type=float, default=10)
+    r.add_argument("--wearer-kg", type=float, default=0, help="body mass of a wearer whose ankle gives way; 0 = rigid")
     r.add_argument("--out")
     r.set_defaults(fn=_run)
     a = p.parse_args(argv)

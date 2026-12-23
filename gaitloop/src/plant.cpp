@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The world around the microcontroller: a walking leg, two motor drives, an
-// elastic transmission and the analog sensors. Kinematics are prescribed, so
-// the exoskeleton cannot change how the walker moves.
+// elastic transmission and the analog sensors. Gait timing is prescribed. The
+// ankle either follows a fixed pattern or is held to it with human stiffness.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -50,6 +50,7 @@ struct Plant {
   double sensor_noise_v = 0.0015;
   double fsr_noise = 4.0;        // counts
   double fsr_low = 150, fsr_high = 3200;
+  double wearer_kg = 0;          // 0 = the ankle cannot be pushed off its pattern
 };
 
 // kind: 1 toe FSR open (0 counts), 2 toe FSR stuck at full scale, 3 torque
@@ -61,7 +62,10 @@ namespace {
 
 struct Leg {
   double q = 0, qd = 0, i = 0;    // motor output angle, speed, current (joint frame)
-  double torque = 0, theta = 0;
+  double torque = 0;
+  double th = 0, thd = 0;         // ankle angle and speed
+  double pattern = 0;             // where the walker wants the ankle
+  bool free = false;
 };
 Plant plant;
 Leg leg[2];
@@ -96,6 +100,13 @@ double curve(const double (*k)[2], int n, double x) {
 const double kAngle[][2] = {{0, 0}, {7, -6}, {20, 3}, {45, 10}, {55, -3}, {62, -18}, {75, -3}, {86, 1}, {100, 0}};
 const double kHeel[][2] = {{0, 0.02}, {8, 1.0}, {25, 0.75}, {40, 0.15}, {48, 0}, {97, 0}, {100, 0.02}};
 const double kToe[][2] = {{0, 0}, {8, 0.03}, {18, 0.35}, {32, 0.60}, {48, 1.0}, {56, 0.7}, {63, 0}, {100, 0}};
+// How hard the ankle holds its pattern, N m/rad per kg of body mass. The range (0.35 in swing to 6.42 late in
+// stance), the linear rise through stance and the drop before toe-off are measured: Lee, Rouse and Krebs 2016,
+// doi:10.1109/JTEHM.2016.2601613. The values between are my interpolation. Damping, inertia: same source.
+const double kStiffness[][2] = {{0, 0.8}, {12, 1.5}, {42, 6.42}, {55, 1.0}, {62, 0.35}, {88, 0.35}, {100, 0.8}};
+constexpr double kDamping = 0.017;             // N m s/rad per kg, middle of 0.010 to 0.024
+constexpr double kFootInertia = 0.008;         // kg m^2
+constexpr double kDorsiStop = 0.44, kPlantarStop = -0.87, kStop = 500;  // 25 and 50 degrees, my values
 template <int N> double at(const double (&k)[N][2], double x) { return curve(k, N, x); }
 
 // The forefoot sensor is nonlinear and the firmware undoes that with a published
@@ -160,8 +171,22 @@ void advance(double dt, const Fault* faults, int nf, double t) {
       gaitloop_signs(s, &sensor, &motor);
       const double G = st[s].gearing, kt = st[s].kt;
       const double e = 1e-4;
-      double th = angle_rad(s, phase);
-      double thd = (angle_rad(s, phase + e) - angle_rad(s, phase - e)) / (2 * e) * rate;
+      const double pattern = angle_rad(s, phase);
+      const double pattern_d = (angle_rad(s, phase + e) - angle_rad(s, phase - e)) / (2 * e) * rate;
+      if (plant.wearer_kg <= 0 || !L.free) {
+        L.th = pattern;
+        L.thd = pattern_d;
+        L.free = plant.wearer_kg > 0;
+      } else {
+        // The torque the device puts on the ankle is L.torque from the previous substep.
+        const double K = plant.wearer_kg * (plant.walking > 0 ? at(kStiffness, 100 * (phase + 0.5 * s)) : 1.5);
+        const double B = plant.wearer_kg * kDamping;
+        double push = L.torque + K * (pattern - L.th) + B * pattern_d;
+        push -= kStop * (std::max(0.0, L.th - kDorsiStop) + std::min(0.0, L.th - kPlantarStop));
+        L.thd = (L.thd + h * push / kFootInertia) / (1 + h * B / kFootInertia);
+        L.th += h * L.thd;
+      }
+      const double th = L.th, thd = L.thd;
       // Drive: feed-forward current plus the damping term of the MIT command.
       double want = st[s].drive_powered ? motor * st[s].motor_i_des - st[s].motor_kd * L.qd / kt : 0;
       want = std::clamp(want, -plant.i_max, plant.i_max);
@@ -173,7 +198,7 @@ void advance(double dt, const Fault* faults, int nf, double t) {
       double acc = (kt * L.i - friction - L.torque / G) / (plant.inertia + h * c);
       L.qd += h * acc;
       L.q += h * L.qd;
-      L.theta = th;
+      L.pattern = pattern;
     }
   }
   t_plant += dt;
@@ -215,7 +240,7 @@ API void gaitloop_plant(const Plant* p, uint32_t seed) {
 }
 
 // Closed-loop run. Writes one row of kColumns doubles every log_every_us.
-constexpr int kColumns = 18;
+constexpr int kColumns = 20;
 API int gaitloop_columns() { return kColumns; }
 API int64_t gaitloop_run(double seconds, uint32_t poll_us, double log_every_s, const Fault* faults, int nf, double* log,
                      int64_t max_rows, int64_t* ticks) {
@@ -239,7 +264,7 @@ API int64_t gaitloop_run(double seconds, uint32_t poll_us, double log_every_s, c
       r[0] = t;
       r[1] = phase;
       for (int s = 0; s < 2; ++s) {
-        double* c = r + 2 + 8 * s;
+        double* c = r + 2 + 9 * s;
         c[0] = leg[s].torque;
         c[1] = st[s].ff_setpoint;
         c[2] = st[s].torque_reading;
@@ -247,7 +272,8 @@ API int64_t gaitloop_run(double seconds, uint32_t poll_us, double log_every_s, c
         c[4] = st[s].percent_gait;
         c[5] = st[s].kf;
         c[6] = double(st[s].command_age_us) * 1e-3;
-        c[7] = leg[s].theta * 180 / M_PI;
+        c[7] = leg[s].th * 180 / M_PI;
+        c[8] = leg[s].pattern * 180 / M_PI;
       }
     }
   }

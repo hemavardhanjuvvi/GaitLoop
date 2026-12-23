@@ -22,7 +22,8 @@ CONTROLLERS = {
     "zero_torque": 2, "pjmc": 3, "zhang_collins": 4, "constant_torque": 5, "trec": 6,
     "chirp": 8, "step": 9, "spv2": 10, "pjmc_plus": 11, "spline": 12,
 }  # fmt: skip
-COLUMNS = ["torque", "command", "reading", "toe_fsr", "percent_gait", "kf", "command_age_ms", "angle_deg"]
+COLUMNS = ["torque", "command", "reading", "toe_fsr", "percent_gait", "kf", "command_age_ms", "angle_deg",
+           "pattern_deg"]  # fmt: skip
 
 
 @dataclass
@@ -46,6 +47,7 @@ class Plant:
     fsr_noise: float = 4.0
     fsr_low: float = 150.0
     fsr_high: float = 3200.0
+    wearer_kg: float = 0.0  # body mass; the ankle then gives way as a person's does. 0 = a rigid pattern
 
 
 class _Plant(C.Structure):
@@ -117,6 +119,7 @@ class Run:
             "peak_command_nm": float(np.max(np.abs(d["command"][m]))),
             "swing_torque_nm": float(np.sqrt(np.mean(d["torque"][m][swing] ** 2))) if swing.any() else 0.0,
             "max_command_age_ms": float(np.max(d["command_age_ms"][m])),
+            "ankle_pushed_deg": float(np.max(np.abs(d["angle_deg"][m] - d["pattern_deg"][m]))),
         }
 
 
