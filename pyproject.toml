@@ -20,7 +20,7 @@ test = ["pytest", "ruff", "matplotlib"]
 gaitloop = "gaitloop.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/hemu171/GaitLoop"
+Homepage = "https://github.com/hemavardhanjuvvi/GaitLoop"
 
 [tool.setuptools]
 packages = ["gaitloop"]

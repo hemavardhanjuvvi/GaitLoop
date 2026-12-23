@@ -1,12 +1,12 @@
 # GaitLoop
 
-[![Tests](https://github.com/hemu171/GaitLoop/actions/workflows/test.yml/badge.svg)](https://github.com/hemu171/GaitLoop/actions/workflows/test.yml) ![Licence: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-blue)
+[![Tests](https://github.com/hemavardhanjuvvi/GaitLoop/actions/workflows/test.yml/badge.svg)](https://github.com/hemavardhanjuvvi/GaitLoop/actions/workflows/test.yml) ![Licence: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-blue)
 
 **Run the real [OpenExo](https://github.com/naubiomech/OpenExo) exoskeleton firmware on a laptop, in closed loop with a simulated walker.**
 
 OpenExo is an open-source ankle, knee, hip and elbow exoskeleton. Its control code is written for a Teensy 4.1, and I found no way to run it without the hardware: trying a change means flashing a board and wearing the device. GaitLoop compiles that same C++ for your computer, unmodified, and gives it a simulated body to control: CAN motor drives, an elastic transmission, torque and foot sensors with noise and quantisation, and a leg that walks.
 
-**Watch it: [hemu171.github.io/GaitLoop](https://hemu171.github.io/GaitLoop/).** Recordings of the real firmware walking, and of what it does when something breaks.
+**Watch it: [hemavardhanjuvvi.github.io/GaitLoop](https://hemavardhanjuvvi.github.io/GaitLoop/).** Recordings of the real firmware walking, and of what it does when something breaks.
 
 One minute of walking takes under a second. You can break a sensor wire at a chosen instant, or run a 73-minute session over a coffee.
 
@@ -34,7 +34,7 @@ You need Python 3.10+ and `g++` or `clang++`. Developed and tested on Linux; on 
 
 ```sh
 git clone https://github.com/naubiomech/OpenExo
-pip install git+https://github.com/hemu171/GaitLoop
+pip install git+https://github.com/hemavardhanjuvvi/GaitLoop
 gaitloop check OpenExo
 ```
 
