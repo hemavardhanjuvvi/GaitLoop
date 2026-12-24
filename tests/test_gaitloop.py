@@ -216,10 +216,9 @@ def test_each_exo_has_its_own_plant():
 
 def test_forefoot_sensor_follows_a_new_resting_level():
     exo = walking(plant=Plant(fsr_noise=0))
-    exo.don()
     before = exo.run(3).left["toe_fsr"].min()
-    exo.set_plant(fsr_low=600.0)
-    assert exo.run(3).left["toe_fsr"].min() > before + 0.01
+    exo.set_plant(fsr_low=2000.0)  # the firmware reads anything below about 1500 counts as zero
+    assert exo.run(3).left["toe_fsr"][500:].min() > before + 0.05
 
 
 def test_state_layout_matches_cpp():
