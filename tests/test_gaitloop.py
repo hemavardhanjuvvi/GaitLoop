@@ -206,6 +206,22 @@ def test_bad_inputs_are_reported():
         walking().set_plant(mass=1)
 
 
+def test_each_exo_has_its_own_plant():
+    mine = Plant(i_max=1000)
+    first, second = Exo(FW, plant=mine), Exo(FW, plant=mine)
+    first.set_plant(coulomb=9.0)
+    assert mine == Plant(i_max=1000)
+    assert second.plant.coulomb == Plant().coulomb and second.plant.i_max < 1000
+
+
+def test_forefoot_sensor_follows_a_new_resting_level():
+    exo = walking(plant=Plant(fsr_noise=0))
+    exo.don()
+    before = exo.run(3).left["toe_fsr"].min()
+    exo.set_plant(fsr_low=600.0)
+    assert exo.run(3).left["toe_fsr"].min() > before + 0.01
+
+
 def test_state_layout_matches_cpp():
     """The struct is written three times (host, plant, Python); names must stay in step."""
     from gaitloop.sim import SideState

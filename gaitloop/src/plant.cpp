@@ -120,10 +120,11 @@ double regression(double counts) {
   return v;
 }
 double toe_counts_for(double load) {
-  static double top = 0, table[257];
-  if (top != plant.fsr_high) {
+  static double top = 0, rest = 0, table[257];
+  if (top != plant.fsr_high || rest != plant.fsr_low) {
     top = plant.fsr_high;
-    const double full = regression(top), rest = plant.fsr_low;
+    rest = plant.fsr_low;
+    const double full = regression(top);
     for (int k = 0; k <= 256; ++k) {
       double lo = rest, hi = top;
       for (int it = 0; it < 40; ++it) {

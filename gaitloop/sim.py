@@ -7,7 +7,7 @@ import ctypes as C
 import re
 import shutil
 import tempfile
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 import numpy as np
@@ -151,8 +151,8 @@ class Exo:
         rc = L.gaitloop_init(str(root / "sd").encode(), start_us, i_max, v_max)
         if rc:
             raise RuntimeError(f"firmware refused to start (code {rc}); is the ankle enabled in config.ini?")
-        self.plant = plant or Plant()
-        self.plant.i_max = min(self.plant.i_max, i_max)
+        plant = plant or Plant()
+        self.plant = replace(plant, i_max=min(plant.i_max, i_max))  # a copy: the caller may reuse theirs
         L.gaitloop_plant(self._c_plant(), seed)
 
     @staticmethod

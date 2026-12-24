@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -61,7 +62,7 @@ def build(checkout: str | Path, defines: dict[str, str] | None = None) -> Path:
     if not cxx:
         raise BuildError("no C++ compiler found; install g++ or clang++, or set CXX")
     inputs = sorted([*src.glob("*.h"), *src.glob("*.cpp"), *(ROOT / "shim").rglob("*.h"), *(ROOT / "src").glob("*.cpp")])
-    h = hashlib.sha256(repr((FLAGS, sorted((defines or {}).items()))).encode())
+    h = hashlib.sha256(repr((shutil.which(cxx) or cxx, FLAGS, sorted((defines or {}).items()))).encode())
     for p in inputs:
         h.update(p.name.encode() + p.read_bytes())
     out = cache_dir() / h.hexdigest()[:16]
@@ -69,7 +70,16 @@ def build(checkout: str | Path, defines: dict[str, str] | None = None) -> Path:
     if lib.exists():
         return lib
 
-    work = out.with_name(out.name + f".tmp{os.getpid()}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f"{out.name}.tmp", dir=out.parent))
+    try:
+        _compile(cxx, src, defines, work, lib)
+    finally:  # a failed build must not get in the way of the next one
+        shutil.rmtree(work, ignore_errors=True)
+    return lib
+
+
+def _compile(cxx: str, src: Path, defines: dict[str, str] | None, work: Path, lib: Path) -> None:
     fw = work / "fw"
     shutil.copytree(src, fw)
     if defines:
@@ -99,7 +109,5 @@ def build(checkout: str | Path, defines: dict[str, str] | None = None) -> Path:
     r = subprocess.run([cxx, "-shared", "-o", str(tmp), *map(str, objs)], capture_output=True, text=True)
     if r.returncode:
         raise BuildError(f"link failed:\n{r.stderr[-4000:]}")
-    out.mkdir(parents=True, exist_ok=True)
+    lib.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(tmp), lib)
-    shutil.rmtree(work)
-    return lib
