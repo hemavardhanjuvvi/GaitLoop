@@ -122,7 +122,7 @@ void gaitloop::on_can_frame(const CAN_message_t& m) {
 #define API extern "C" __attribute__((visibility("default")))
 #endif
 
-// Per-side view of the firmware's state. Keep in step with gaitloop/firmware.py.
+// Per-side view of the firmware's state. Keep in step with gaitloop/sim.py.
 struct SideState {
   float percent_gait, percent_stance, toe_fsr, heel_fsr;
   float setpoint, ff_setpoint, torque_reading, filtered_torque, torque_offset;
