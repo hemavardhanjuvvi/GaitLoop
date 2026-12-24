@@ -80,7 +80,7 @@ run = exo.run(12, faults=[Fault("torque_drift", start_s=4, end_s=8, side="left",
 print(run.metrics("left"))
 ```
 
-Edit a controller in the checkout and run again. The library is rebuilt whenever a source file changes (about 15 s on two cores, then cached).
+Edit a controller in the checkout and run again. The library is rebuilt whenever a source file changes or you switch compiler (about 15 s on two cores, then cached).
 
 ## How it works
 
@@ -112,6 +112,9 @@ Edit a controller in the checkout and run again. The library is rebuilt whenever
 | Stance time estimated by the firmware | 506 ms, against 1.1 s strides loaded for about 46 % |
 | A standing 70 kg wearer deflects by torque over stiffness | within 1 % |
 | Patched firmware walks the same as stock | within 2 % |
+| Two simulations given the same `Plant` leave it, and each other, alone | yes |
+| The forefoot sensor follows a change of its resting level in mid-run | yes |
+| A failed build can be repeated, and switching compiler rebuilds | yes |
 
 ## Limits
 
